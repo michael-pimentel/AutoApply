@@ -1,13 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db/db';
 import { requireAuth } from '@/lib/auth/session';
-import { getLLMClient } from '@/lib/llm/llm-client';
-import PROMPTS from '@/lib/llm/prompts';
-import { ResumeTailor } from '@/lib/llm/resume-tailor'; // Will implement next
+import { ResumeTailor } from '@/lib/llm/resume-tailor';
 
 export async function POST(
     request: NextRequest,
-    { params }: { params: Promise<{ id: string }> } // Params are promises in Next.js 15
+    { params }: { params: Promise<{ id: string }> }
 ) {
     try {
         const session = await requireAuth();
@@ -19,48 +17,55 @@ export async function POST(
             return NextResponse.json({ error: 'Invalid decision' }, { status: 400 });
         }
 
-        // Save review
-        const review = await db.jobReview.create({
-            data: {
-                userId: session.userId,
-                jobId,
-                decision,
-            },
+        const job = await db.job.findUnique({ where: { id: jobId } });
+        if (!job) {
+            return NextResponse.json({ error: 'Job not found' }, { status: 404 });
+        }
+
+        // Save review (upsert handles re-reviews gracefully)
+        await db.jobReview.upsert({
+            where: { userId_jobId: { userId: session.userId, jobId } },
+            create: { userId: session.userId, jobId, decision },
+            update: { decision },
         });
 
-        // If YES, trigger resume tailoring
         if (decision === 'YES') {
-            // We process this asynchronously to not block the UI
-            // In a production app, use a true queue (Bull/Redis)
-            // Here we just fire and forget (or await if fast enough)
-
-            // Check if user has a base resume
             const baseResume = await db.resume.findFirst({
                 where: { userId: session.userId, isBase: true },
             });
 
-            if (baseResume) {
-                // Trigger tailoring in background
-                const tailor = new ResumeTailor();
-                tailor.tailorResume(session.userId, jobId, baseResume.id).catch(console.error);
+            // Always create an application so it appears in the Applications page
+            const existingApp = await db.application.findUnique({
+                where: { userId_jobId: { userId: session.userId, jobId } },
+            });
 
-                // Also create an application in DRAFT state
+            if (!existingApp) {
                 await db.application.create({
                     data: {
                         userId: session.userId,
                         jobId,
-                        status: 'DRAFT',
+                        // DRAFT if resume exists (tailoring will run)
+                        // PENDING_APPROVAL if no resume (user applies manually)
+                        status: baseResume ? 'DRAFT' : 'PENDING_APPROVAL',
                     },
                 });
             }
+
+            if (baseResume) {
+                const tailor = new ResumeTailor();
+                tailor.tailorResume(session.userId, jobId, baseResume.id).catch(console.error);
+            }
+
+            return NextResponse.json({
+                success: true,
+                applyUrl: job.applyUrl,
+                hasResume: !!baseResume,
+            });
         }
 
         return NextResponse.json({ success: true });
     } catch (error) {
         console.error('Review error:', error);
-        return NextResponse.json(
-            { error: 'Internal server error' },
-            { status: 500 }
-        );
+        return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
     }
 }

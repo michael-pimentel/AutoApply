@@ -2,36 +2,54 @@ import cron from 'node-cron';
 import { WebSearchScraper } from './web-search-scraper';
 import { GreenhouseScraper } from './greenhouse-scraper';
 import { LeverScraper } from './lever-scraper';
+import { AshbyScraper } from './ashby-scraper';
+import { SimplifyScraper } from './simplify-scraper';
 import { Deduplicator } from './deduplicator';
 
-// Default list of companies to always scrape
-const DEFAULT_GREENHOUSE_BOARDS = [
-    'https://boards.greenhouse.io/airbnb',
-    'https://boards.greenhouse.io/stripe',
-    'https://boards.greenhouse.io/twitch',
-    'https://boards.greenhouse.io/spacex',
-    'https://boards.greenhouse.io/waymo',
-    'https://boards.greenhouse.io/cruise',
-    'https://boards.greenhouse.io/github',
-];
+// ─── Greenhouse boards ────────────────────────────────────────────────────────
+const GREENHOUSE_BOARDS = [
+    // Original
+    'airbnb', 'stripe', 'twitch', 'spacex', 'waymo', 'cruise', 'github',
+    // Tech / SaaS
+    'reddit', 'cloudflare', 'discord', 'dropbox', 'figma', 'notion',
+    'asana', 'airtable', 'roblox', 'coinbase', 'robinhood', 'brex',
+    'plaid', 'doordash', 'instacart', 'benchling', 'samsara', 'verkada',
+    'anduril', 'databricks', 'openai', 'scaleai', 'duolingo', 'toast',
+    'canva', 'coupang', 'hudsonrivertrading', 'akuna',
+    // Finance / Quant
+    'citadel', 'citadelsecurities', 'imc', 'optiver',
+].map(slug => `https://boards.greenhouse.io/${slug}`);
 
-const DEFAULT_LEVER_BOARDS = [
-    'https://jobs.lever.co/netflix',
-    'https://jobs.lever.co/atlassian',
-    'https://jobs.lever.co/palantir',
-    'https://jobs.lever.co/lyft',
+// ─── Lever boards ─────────────────────────────────────────────────────────────
+const LEVER_BOARDS = [
+    // Original
+    'netflix', 'atlassian', 'palantir', 'lyft',
+    // Additions
+    'grammarly', 'postman', 'miro', 'mercury', 'amplitude',
+    'loom', 'intercom', 'zapier', 'sourcegraph', 'front',
+    'watershed', 'modernhealth', 'hex', 'iter-ai',
+    'datadog', 'hashicorp', 'cockroachdb',
+].map(slug => `https://jobs.lever.co/${slug}`);
+
+// ─── Ashby boards (startup / AI focused) ─────────────────────────────────────
+const ASHBY_BOARDS = [
+    'scale-ai', 'rippling', 'retool', 'ramp', 'replit',
+    'weights-and-biases', 'cohere', 'dbt-labs', 'vercel', 'linear',
+    'supabase', 'arc', 'descript', 'coda', 'modal',
+    'hex', 'posthog', 'incident-io', 'prefect', 'metaplane',
+    'pika', 'imbue', 'mercor',
 ];
 
 export class JobScheduler {
     private isRunning = false;
 
     constructor() {
-        // Schedule generic scrape everyday at 9 AM
+        // Daily scrape at 9 AM
         cron.schedule('0 9 * * *', () => {
             this.runDailyScrape();
         });
 
-        // Schedule discovery scrape once a week (Monday 10 AM)
+        // Weekly discovery on Monday at 10 AM
         cron.schedule('0 10 * * 1', () => {
             this.runDiscovery();
         });
@@ -40,34 +58,69 @@ export class JobScheduler {
     async runDailyScrape() {
         if (this.isRunning) return;
         this.isRunning = true;
-        console.log('Starting daily scrape...');
+        console.log('=== Daily scrape started ===');
 
         const deduplicator = new Deduplicator();
-        const greenhouseScraper = new GreenhouseScraper();
-        const leverScraper = new LeverScraper();
+        let totalNew = 0;
 
         try {
-            // Scrape default Greenhouse boards
-            for (const url of DEFAULT_GREENHOUSE_BOARDS) {
+            // 1. SimplifyJobs — one fetch, 400-600 jobs
+            console.log('\n[1/4] SimplifyJobs...');
+            try {
+                const jobs = await new SimplifyScraper().scrape();
+                const newCount = await deduplicator.processJobs(jobs);
+                totalNew += newCount;
+                console.log(`  → ${newCount} new jobs saved (${jobs.length} scraped)`);
+            } catch (e) {
+                console.error('SimplifyJobs scrape failed:', e);
+            }
+
+            // 2. Ashby boards
+            console.log('\n[2/4] Ashby boards...');
+            const ashbyScraper = new AshbyScraper();
+            for (const slug of ASHBY_BOARDS) {
+                try {
+                    const jobs = await ashbyScraper.scrape(slug);
+                    const newCount = await deduplicator.processJobs(jobs);
+                    totalNew += newCount;
+                } catch (e) {
+                    console.error(`  Ashby ${slug} failed:`, e);
+                }
+            }
+
+            // 3. Greenhouse boards
+            console.log('\n[3/4] Greenhouse boards...');
+            const greenhouseScraper = new GreenhouseScraper();
+            for (const url of GREENHOUSE_BOARDS) {
                 try {
                     const jobs = await greenhouseScraper.scrape(url);
-                    await deduplicator.processJobs(jobs);
+                    const newCount = await deduplicator.processJobs(jobs);
+                    totalNew += newCount;
+                    if (jobs.length > 0) {
+                        console.log(`  ${url.split('/').pop()}: ${newCount} new`);
+                    }
                 } catch (e) {
-                    console.error(`Error scraping ${url}:`, e);
+                    console.error(`  ${url} failed:`, e);
                 }
             }
 
-            // Scrape default Lever boards
-            for (const url of DEFAULT_LEVER_BOARDS) {
+            // 4. Lever boards
+            console.log('\n[4/4] Lever boards...');
+            const leverScraper = new LeverScraper();
+            for (const url of LEVER_BOARDS) {
                 try {
                     const jobs = await leverScraper.scrape(url);
-                    await deduplicator.processJobs(jobs);
+                    const newCount = await deduplicator.processJobs(jobs);
+                    totalNew += newCount;
+                    if (jobs.length > 0) {
+                        console.log(`  ${url.split('/').pop()}: ${newCount} new`);
+                    }
                 } catch (e) {
-                    console.error(`Error scraping ${url}:`, e);
+                    console.error(`  ${url} failed:`, e);
                 }
             }
 
-            console.log('Daily scrape completed.');
+            console.log(`\n=== Daily scrape complete: ${totalNew} new jobs added ===`);
         } catch (error) {
             console.error('Daily scrape failed:', error);
         } finally {
@@ -76,13 +129,13 @@ export class JobScheduler {
     }
 
     async runDiscovery() {
-        console.log('Running job discovery...');
+        console.log('Running discovery scrape...');
         const searchScraper = new WebSearchScraper();
         await searchScraper.discoverAndScrape();
     }
 }
 
-// Singleton instance
+// Singleton
 let scheduler: JobScheduler | null = null;
 
 export function initScheduler() {

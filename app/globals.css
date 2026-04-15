@@ -79,6 +79,26 @@ a {
   }
 }
 
+/* Job description HTML rendering */
+.job-desc { line-height: 1.65; }
+.job-desc h1, .job-desc h2 { font-size: 1.05rem; font-weight: 700; margin: 1rem 0 0.4rem; color: #171717; }
+.job-desc h3, .job-desc h4 { font-size: 0.95rem; font-weight: 600; margin: 0.85rem 0 0.3rem; color: #262626; }
+.job-desc p  { margin-bottom: 0.6rem; }
+.job-desc ul, .job-desc ol { padding-left: 1.4rem; margin-bottom: 0.6rem; }
+.job-desc ul { list-style-type: disc; }
+.job-desc ol { list-style-type: decimal; }
+.job-desc li { margin-bottom: 0.2rem; }
+.job-desc strong, .job-desc b { font-weight: 600; }
+.job-desc em, .job-desc i { font-style: italic; }
+.job-desc a { color: #0284c7; text-decoration: underline; }
+.job-desc br + br { display: block; margin-bottom: 0.4rem; content: ''; }
+
+@media (prefers-color-scheme: dark) {
+  .job-desc h1, .job-desc h2 { color: #ededed; }
+  .job-desc h3, .job-desc h4 { color: #d4d4d4; }
+  .job-desc a { color: #38bdf8; }
+}
+
 /* Custom scrollbar */
 ::-webkit-scrollbar {
   width: 8px;
