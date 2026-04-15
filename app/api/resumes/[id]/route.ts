@@ -9,36 +9,31 @@ export async function GET(
     try {
         const session = await requireAuth();
         const { id } = await params;
+        const inline = new URL(request.url).searchParams.get('inline') === '1';
 
-        const resume = await db.resume.findUnique({
-            where: { id },
-        });
+        const resume = await db.resume.findUnique({ where: { id } });
 
         if (!resume || resume.userId !== session.userId) {
             return NextResponse.json({ error: 'Not found' }, { status: 404 });
         }
 
-        // Decode base64 
         const buffer = Buffer.from(resume.content, 'base64');
-
-        // Determine mime type
-        // In a real app we'd store mime type in DB.
-        // Making a guess based on filename
-        const contentType = resume.filename.endsWith('.pdf')
+        const isPdf = resume.filename.toLowerCase().endsWith('.pdf');
+        const contentType = isPdf
             ? 'application/pdf'
             : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+
+        // Use inline disposition for PDF viewing in browser; attachment for download / DOCX
+        const disposition = (inline && isPdf) ? 'inline' : `attachment; filename="${resume.filename}"`;
 
         return new NextResponse(buffer, {
             headers: {
                 'Content-Type': contentType,
-                'Content-Disposition': `attachment; filename="${resume.filename}"`,
+                'Content-Disposition': disposition,
             },
         });
     } catch (error) {
         console.error('Download error:', error);
-        return NextResponse.json(
-            { error: 'Internal server error' },
-            { status: 500 }
-        );
+        return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
     }
 }
