@@ -2,13 +2,13 @@ import { NextRequest, NextResponse } from 'next/server';
 import { jwtVerify } from 'jose';
 
 const secret = new TextEncoder().encode(
-    process.env.JWT_SECRET || 'fallback-secret-key-change-in-production'
+    process.env.JWT_SECRET || 'dev-only-fallback-secret-do-not-use-in-prod'
 );
 
 // Routes that don't need a session
 const PUBLIC_PATHS = [
     '/auth/login',
-    '/auth/register',
+    '/auth/signup',
     '/api/auth',
 ];
 
