@@ -15,118 +15,107 @@ export default function SignupPage() {
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
         setError('');
-        setLoading(true);
-
         if (password !== confirmPassword) {
             setError('Passwords do not match');
-            setLoading(false);
             return;
         }
-
+        setLoading(true);
         try {
             const res = await fetch('/api/auth/signup', {
                 method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                },
+                headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ email, password }),
             });
-
             const data = await res.json();
-
-            if (!res.ok) {
-                throw new Error(data.error || 'Something went wrong');
-            }
-
+            if (!res.ok) throw new Error(data.error || 'Something went wrong');
             router.push('/dashboard');
-        } catch (err: any) {
-            setError(err.message);
+        } catch (err: unknown) {
+            setError(err instanceof Error ? err.message : 'Something went wrong');
         } finally {
             setLoading(false);
         }
     };
 
     return (
-        <div className="min-h-screen flex items-center justify-center bg-gray-50 dark:bg-gray-900 px-4 py-12 sm:px-6 lg:px-8">
-            <div className="max-w-md w-full space-y-8">
-                <div>
-                    <h2 className="mt-6 text-center text-3xl font-extrabold text-gray-900 dark:text-white">
-                        Create your account
-                    </h2>
-                    <p className="mt-2 text-center text-sm text-gray-600 dark:text-gray-400">
-                        Or{' '}
-                        <Link href="/auth/login" className="font-medium text-primary-600 hover:text-primary-500">
-                            sign in to your existing account
-                        </Link>
-                    </p>
+        <div className="min-h-screen bg-black flex items-center justify-center px-4">
+            <div className="absolute top-1/3 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[500px] h-[300px] bg-[#e4a820]/4 rounded-full blur-[100px] pointer-events-none" />
+
+            <div className="relative w-full max-w-sm">
+                {/* Logo */}
+                <div className="flex items-center justify-center gap-2 mb-10">
+                    <div className="w-8 h-8 bg-[#e4a820] rounded-lg flex items-center justify-center">
+                        <span className="text-black font-bold">A</span>
+                    </div>
+                    <span className="text-white font-semibold text-lg tracking-tight">AutoApply</span>
                 </div>
-                <form className="mt-8 space-y-6" onSubmit={handleSubmit}>
+
+                <div className="bg-[#0a0a0a] border border-[#1a1a1a] rounded-2xl p-8">
+                    <h1 className="text-xl font-semibold text-white mb-1">Create your account</h1>
+                    <p className="text-zinc-500 text-sm mb-8">Start automating your job search today</p>
+
                     {error && (
-                        <div className="bg-red-50 dark:bg-red-900/30 border border-red-200 dark:border-red-900 text-red-600 dark:text-red-200 text-sm p-4 rounded-lg">
+                        <div className="mb-6 px-4 py-3 rounded-lg bg-red-500/10 border border-red-500/20 text-red-400 text-sm">
                             {error}
                         </div>
                     )}
-                    <div className="rounded-md shadow-sm -space-y-px">
+
+                    <form onSubmit={handleSubmit} className="space-y-5">
                         <div>
-                            <label htmlFor="email-address" className="sr-only">
-                                Email address
-                            </label>
+                            <label htmlFor="email" className="label">Email</label>
                             <input
-                                id="email-address"
-                                name="email"
+                                id="email"
                                 type="email"
                                 autoComplete="email"
                                 required
-                                className="appearance-none rounded-none relative block w-full px-3 py-2 border border-gray-300 dark:border-gray-700 placeholder-gray-500 dark:placeholder-gray-400 text-gray-900 dark:text-white rounded-t-md focus:outline-none focus:ring-primary-500 focus:border-primary-500 focus:z-10 sm:text-sm dark:bg-gray-800"
-                                placeholder="Email address"
+                                className="input"
+                                placeholder="you@example.com"
                                 value={email}
                                 onChange={(e) => setEmail(e.target.value)}
                             />
                         </div>
                         <div>
-                            <label htmlFor="password" className="sr-only">
-                                Password
-                            </label>
+                            <label htmlFor="password" className="label">Password</label>
                             <input
                                 id="password"
-                                name="password"
                                 type="password"
                                 autoComplete="new-password"
                                 required
-                                className="appearance-none rounded-none relative block w-full px-3 py-2 border border-gray-300 dark:border-gray-700 placeholder-gray-500 dark:placeholder-gray-400 text-gray-900 dark:text-white focus:outline-none focus:ring-primary-500 focus:border-primary-500 focus:z-10 sm:text-sm dark:bg-gray-800"
-                                placeholder="Password"
+                                className="input"
+                                placeholder="••••••••"
                                 value={password}
                                 onChange={(e) => setPassword(e.target.value)}
                             />
                         </div>
                         <div>
-                            <label htmlFor="confirm-password" className="sr-only">
-                                Confirm Password
-                            </label>
+                            <label htmlFor="confirm-password" className="label">Confirm Password</label>
                             <input
                                 id="confirm-password"
-                                name="confirm-password"
                                 type="password"
                                 autoComplete="new-password"
                                 required
-                                className="appearance-none rounded-none relative block w-full px-3 py-2 border border-gray-300 dark:border-gray-700 placeholder-gray-500 dark:placeholder-gray-400 text-gray-900 dark:text-white rounded-b-md focus:outline-none focus:ring-primary-500 focus:border-primary-500 focus:z-10 sm:text-sm dark:bg-gray-800"
-                                placeholder="Confirm Password"
+                                className="input"
+                                placeholder="••••••••"
                                 value={confirmPassword}
                                 onChange={(e) => setConfirmPassword(e.target.value)}
                             />
                         </div>
-                    </div>
 
-                    <div>
                         <button
                             type="submit"
                             disabled={loading}
-                            className="group relative w-full flex justify-center py-2 px-4 border border-transparent text-sm font-medium rounded-md text-white bg-primary-600 hover:bg-primary-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                            className="btn-primary w-full py-2.5 mt-2"
                         >
-                            {loading ? 'Creating account...' : 'Sign up'}
+                            {loading ? 'Creating account...' : 'Create account'}
                         </button>
-                    </div>
-                </form>
+                    </form>
+                </div>
+
+                <p className="text-center text-zinc-600 text-sm mt-6">
+                    Already have an account?{' '}
+                    <Link href="/auth/login" className="text-[#e4a820] hover:text-[#f0b830] transition-colors">
+                        Sign in
+                    </Link>
+                </p>
             </div>
         </div>
     );

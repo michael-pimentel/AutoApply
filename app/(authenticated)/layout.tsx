@@ -1,7 +1,7 @@
-import { headers } from 'next/headers';
-import { redirect } from 'next/navigation';
 import Link from 'next/link';
+import { redirect } from 'next/navigation';
 import { getSession } from '@/lib/auth/session';
+import LogoutButton from './LogoutButton';
 
 export default async function AuthenticatedLayout({
     children,
@@ -15,18 +15,19 @@ export default async function AuthenticatedLayout({
     }
 
     return (
-        <div className="min-h-screen bg-gray-50 dark:bg-gray-900">
-            <nav className="bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 sticky top-0 z-40">
-                <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-                    <div className="flex justify-between h-16">
-                        <div className="flex">
-                            <div className="flex-shrink-0 flex items-center">
-                                <Link href="/dashboard" className="text-xl font-bold text-gray-900 dark:text-white flex items-center gap-2">
-                                    <div className="w-8 h-8 bg-primary-600 rounded-lg flex items-center justify-center text-white text-sm">A</div>
-                                    <span className="hidden sm:block">AutoApply</span>
-                                </Link>
-                            </div>
-                            <div className="hidden sm:ml-6 sm:flex sm:space-x-8">
+        <div className="min-h-screen bg-black text-white">
+            {/* Top Nav */}
+            <nav className="fixed top-0 inset-x-0 z-40 border-b border-[#111111] bg-black/90 backdrop-blur-xl">
+                <div className="max-w-7xl mx-auto px-6">
+                    <div className="flex items-center justify-between h-14">
+                        <div className="flex items-center gap-8">
+                            <Link href="/dashboard" className="flex items-center gap-2 shrink-0">
+                                <div className="w-6 h-6 bg-[#e4a820] rounded flex items-center justify-center">
+                                    <span className="text-black font-bold text-xs">A</span>
+                                </div>
+                                <span className="text-white font-semibold text-sm tracking-tight hidden sm:block">AutoApply</span>
+                            </Link>
+                            <div className="hidden md:flex items-center gap-1">
                                 <NavLink href="/dashboard">Dashboard</NavLink>
                                 <NavLink href="/jobs">Jobs</NavLink>
                                 <NavLink href="/resumes">Resumes</NavLink>
@@ -35,29 +36,28 @@ export default async function AuthenticatedLayout({
                                 <NavLink href="/profile">Profile</NavLink>
                             </div>
                         </div>
-                        <div className="flex items-center gap-4">
-                            <span className="text-sm text-gray-500 dark:text-gray-400 hidden sm:block">
+                        <div className="flex items-center gap-3">
+                            <span className="text-zinc-600 text-xs hidden sm:block truncate max-w-[180px]">
                                 {session.email}
                             </span>
                             <LogoutButton />
                         </div>
                     </div>
                 </div>
-
-                {/* Mobile Navigation */}
-                <div className="sm:hidden border-t border-gray-200 dark:border-gray-700 overflow-x-auto">
-                    <div className="flex space-x-4 px-4 py-2">
+                {/* Mobile nav */}
+                <div className="md:hidden border-t border-[#111111] overflow-x-auto">
+                    <div className="flex gap-1 px-4 py-2">
                         <MobileNavLink href="/dashboard">Dashboard</MobileNavLink>
                         <MobileNavLink href="/jobs">Jobs</MobileNavLink>
                         <MobileNavLink href="/resumes">Resumes</MobileNavLink>
-                        <MobileNavLink href="/applications">Applications</MobileNavLink>
-                        <MobileNavLink href="/autopilot">Bot</MobileNavLink>
+                        <MobileNavLink href="/applications">Apps</MobileNavLink>
+                        <MobileNavLink href="/autopilot">Autopilot</MobileNavLink>
                         <MobileNavLink href="/profile">Profile</MobileNavLink>
                     </div>
                 </div>
             </nav>
 
-            <main className="max-w-7xl mx-auto py-6 px-4 sm:px-6 lg:px-8">
+            <main className="max-w-7xl mx-auto px-6 pt-20 pb-12">
                 {children}
             </main>
         </div>
@@ -68,7 +68,7 @@ function NavLink({ href, children }: { href: string; children: React.ReactNode }
     return (
         <Link
             href={href}
-            className="border-transparent text-gray-500 dark:text-gray-300 hover:border-gray-300 hover:text-gray-700 dark:hover:text-white inline-flex items-center px-1 pt-1 border-b-2 text-sm font-medium transition-colors"
+            className="px-3 py-1.5 rounded-md text-sm text-zinc-400 hover:text-white hover:bg-[#111111] transition-all duration-150 font-medium"
         >
             {children}
         </Link>
@@ -79,12 +79,9 @@ function MobileNavLink({ href, children }: { href: string; children: React.React
     return (
         <Link
             href={href}
-            className="text-gray-500 dark:text-gray-300 hover:text-gray-900 dark:hover:text-white whitespace-nowrap text-sm font-medium"
+            className="px-3 py-1.5 rounded-md text-xs font-medium text-zinc-400 hover:text-white hover:bg-[#111111] transition-colors whitespace-nowrap"
         >
             {children}
         </Link>
     );
 }
-
-// Client component for Logout to handle client-side navigation
-import LogoutButton from './LogoutButton';
