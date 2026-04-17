@@ -1,6 +1,9 @@
 import { db } from '@/lib/db/db';
 import { getLLMClient } from './llm-client';
 import PROMPTS from './prompts';
+// @ts-ignore - pdf-parse is a CommonJS module
+import pdf from 'pdf-parse';
+import mammoth from 'mammoth';
 
 export class ResumeTailor {
     async tailorResume(userId: string, jobId: string, baseResumeId: string) {
@@ -15,12 +18,29 @@ export class ResumeTailor {
                 throw new Error('Job or Resume not found');
             }
 
-            // 2. Decode resume content (assuming stored as simple text for the scope of this MVP)
-            // In real world, we'd need to parse the base64 PDF/DOCX here.
-            // For MVP, let's assume `content` text is available or we extracted it on upload.
-            // I'll add a helper method to extract text from base64 later.
-            const resumeText = Buffer.from(resume.content, 'base64').toString('utf-8');
-            // ^ This assumes we stored TEXT in content for now.
+            // 2. Decode resume content
+            const buffer = Buffer.from(resume.content, 'base64');
+            let resumeText = '';
+
+            try {
+                if (resume.filename.toLowerCase().endsWith('.pdf')) {
+                    const data = await pdf(buffer);
+                    resumeText = data.text;
+                } else if (resume.filename.toLowerCase().match(/\.(docx|doc)$/)) {
+                    const result = await mammoth.extractRawText({ buffer });
+                    resumeText = result.value;
+                } else {
+                    // Fallback for txt or other formats (though we only allow pdf/docx in upload)
+                    resumeText = buffer.toString('utf-8');
+                }
+            } catch (parseError) {
+                console.error('Error parsing resume file:', parseError);
+                throw new Error('Failed to parse resume content');
+            }
+
+            if (!resumeText.trim()) {
+                throw new Error('Resume content is empty after parsing');
+            }
 
             // 3. Call LLM
             const llm = getLLMClient();
@@ -57,10 +77,28 @@ export class ResumeTailor {
                 },
             });
 
+            // 6. Update Application status to PENDING_APPROVAL (it was DRAFT)
+            await db.application.update({
+                where: {
+                    userId_jobId: {
+                        userId,
+                        jobId
+                    }
+                },
+                data: {
+                    status: 'PENDING_APPROVAL'
+                }
+            });
+
             console.log(`Resume tailored successfully for job ${jobId}`);
 
         } catch (error) {
             console.error('Resume tailoring failed:', error);
+            // Optionally update application to FAILED state
+            await db.application.updateMany({
+                where: { userId, jobId },
+                data: { status: 'FAILED', errorMessage: (error as Error).message }
+            });
         }
     }
 }

@@ -28,6 +28,24 @@ model User {
   applications      Application[]
   autopilotLogs     AutopilotLog[]
   companyBlacklist  CompanyBlacklist[]
+  userProfile       UserProfile?
+}
+
+model UserProfile {
+  id        String   @id @default(cuid())
+  userId    String   @unique
+  firstName String?
+  lastName  String?
+  email     String?
+  phone     String?
+  linkedin  String?
+  portfolio String?
+  github    String?
+  location  String?
+  applicationData String?  // JSON string for common application answers and requirements
+  updatedAt DateTime @updatedAt
+  
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 model Resume {
@@ -54,6 +72,7 @@ model Job {
   source      String   // e.g., "greenhouse", "lever", "company-website"
   dateFound   DateTime @default(now())
   isActive    Boolean  @default(true)
+  requirementsSummary String? // JSON string of extracted requirements (role, skills, etc.)
   
   // Relations
   jobReviews       JobReview[]
