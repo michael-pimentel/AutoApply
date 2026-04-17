@@ -87,8 +87,12 @@ export async function POST(
 ) {
     try {
         await requireAuth();
-        const { id } = await params;
+    } catch {
+        return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
 
+    try {
+        const { id } = await params;
         const job = await db.job.findUnique({ where: { id } });
         if (!job) return NextResponse.json({ error: 'Job not found' }, { status: 404 });
 

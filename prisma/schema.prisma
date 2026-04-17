@@ -42,7 +42,15 @@ model UserProfile {
   portfolio String?
   github    String?
   location  String?
-  applicationData String?  // JSON string for common application answers and requirements
+  // Internship-specific fields
+  university          String?
+  major               String?
+  graduationMonth     String?   // e.g. "May"
+  graduationYear      String?   // e.g. "2027"
+  gpa                 String?   // optional
+  workAuthorization   String?   // "US Citizen", "Green Card", "OPT/CPT", "H1B Sponsor Needed", "Other"
+  requireSponsorship  String?   // "Yes" or "No"
+  applicationData     String?   // JSON string for common application answers
   updatedAt DateTime @updatedAt
   
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
