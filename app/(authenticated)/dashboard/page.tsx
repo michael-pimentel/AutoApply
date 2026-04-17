@@ -107,9 +107,9 @@ export default async function DashboardPage() {
                     <div className="card">
                         <h2 className="text-sm font-medium text-zinc-400 uppercase tracking-widest mb-4">Quick Actions</h2>
                         <div className="grid grid-cols-2 gap-2">
-                            <QuickAction href="/resumes" label="Upload Resume" icon="📄" />
-                            <QuickAction href="/autopilot" label="Configure Bot" icon="🤖" />
-                            <QuickAction href="/applications" label="Applications" icon="📋" />
+                            <QuickAction href="/resumes" label="Upload Resume" />
+                            <QuickAction href="/autopilot" label="Configure Bot" />
+                            <QuickAction href="/applications" label="Applications" />
                             <ScraperButton />
                         </div>
                     </div>
@@ -162,14 +162,14 @@ function StatCard({ label, value, highlight = false, accent = false }: {
     );
 }
 
-function QuickAction({ href, label, icon }: { href: string; label: string; icon: string }) {
+function QuickAction({ href, label }: { href: string; label: string }) {
     return (
         <Link
             href={href}
-            className="flex flex-col gap-2 p-3 rounded-lg border border-[#1a1a1a] bg-[#0a0a0a] hover:border-[#2a2a2a] hover:bg-[#111111] transition-all duration-150 group"
+            className="flex items-center justify-between p-3 rounded-lg border border-[#1a1a1a] bg-[#0a0a0a] hover:border-[#2a2a2a] hover:bg-[#111111] transition-all duration-150 group"
         >
-            <span className="text-xl">{icon}</span>
             <span className="text-xs font-medium text-zinc-400 group-hover:text-white transition-colors">{label}</span>
+            <span className="text-zinc-700 group-hover:text-[#e4a820] transition-colors text-sm">→</span>
         </Link>
     );
 }

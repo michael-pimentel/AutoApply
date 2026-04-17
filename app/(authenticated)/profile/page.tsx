@@ -92,13 +92,13 @@ export default async function ProfilePage() {
                 </div>
                 <div className="flex gap-4">
                     <form action={seedDemoJob}>
-                        <button type="submit" className="text-sm text-green-600 hover:text-green-700 font-medium whitespace-nowrap">
-                            🚀 Seed Demo Job
+                        <button type="submit" className="text-sm text-green-500 hover:text-green-400 font-medium whitespace-nowrap transition-colors">
+                            Seed Demo Job
                         </button>
                     </form>
                     <form action={seedFakeProfile}>
-                        <button type="submit" className="text-sm text-primary-600 hover:text-primary-700 font-medium whitespace-nowrap">
-                            ✨ Seed Fake Profile
+                        <button type="submit" className="text-sm text-[#e4a820] hover:text-[#f0b830] font-medium whitespace-nowrap transition-colors">
+                            Seed Fake Profile
                         </button>
                     </form>
                 </div>
