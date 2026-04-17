@@ -12,45 +12,37 @@ export default function AutoApplyButton({ id }: { id: string }) {
         setLoading(true);
         setError('');
         try {
-            const res = await fetch(`/api/applications/${id}/auto-apply`, {
-                method: 'POST',
-            });
+            const res = await fetch(`/api/applications/${id}/auto-apply`, { method: 'POST' });
             const data = await res.json();
-
             if (!res.ok) throw new Error(data.error || 'Auto-Apply failed');
-
             router.refresh();
-            // Redirect to dashboard on success
             router.push('/dashboard');
-        } catch (err: any) {
-            setError(err.message);
+        } catch (err: unknown) {
+            setError(err instanceof Error ? err.message : 'Auto-Apply failed');
         } finally {
             setLoading(false);
         }
     };
 
     return (
-        <div className="space-y-2">
+        <div className="space-y-3">
             <button
                 onClick={handleAutoApply}
                 disabled={loading}
-                className="w-full py-4 bg-gradient-to-r from-primary-600 to-primary-500 hover:from-primary-700 hover:to-primary-600 text-white rounded-xl font-bold shadow-lg shadow-primary-500/20 transform active:scale-95 transition-all flex items-center justify-center gap-2 group"
+                className="w-full py-3 bg-[#e4a820] hover:bg-[#f0b830] text-black rounded-lg font-semibold transition-colors flex items-center justify-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed"
             >
                 {loading ? (
                     <>
-                        <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin"></div>
+                        <div className="w-4 h-4 border-2 border-black/30 border-t-black rounded-full animate-spin" />
                         Running Auto-Applier...
                     </>
                 ) : (
-                    <>
-                        <span className="text-xl group-hover:animate-bounce">✨</span>
-                        Run Auto-Applier Robot
-                    </>
+                    'Run Auto-Applier'
                 )}
             </button>
             {error && (
-                <p className="text-sm text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-900/10 p-3 rounded-lg border border-red-100 dark:border-red-900/30">
-                    ⚠️ {error}
+                <p className="text-sm text-red-400 bg-red-500/10 border border-red-500/20 px-4 py-3 rounded-lg">
+                    {error}
                 </p>
             )}
         </div>

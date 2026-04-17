@@ -78,17 +78,17 @@ export default function HomePage() {
                         <h2 className="text-3xl md:text-4xl font-bold tracking-tight">Everything you need to get hired</h2>
                     </div>
                     <div className="grid md:grid-cols-3 gap-4">
-                        <FeatureCard icon="⚡" title="Smart Job Scraping"
+                        <FeatureCard index="01" title="Smart Job Scraping"
                             description="Pulls fresh listings from Greenhouse, Lever, Ashby, and Simplify every morning. No more manual searching." />
-                        <FeatureCard icon="✦" title="AI Resume Tailoring"
+                        <FeatureCard index="02" title="AI Resume Tailoring"
                             description="Uses Groq's Llama 3.3 to rewrite your resume for each job's requirements. Higher fit scores, more interviews." />
-                        <FeatureCard icon="🎯" title="Autopilot Mode"
+                        <FeatureCard index="03" title="Autopilot Mode"
                             description="Set a fit score threshold and daily limit. AutoApply handles the rest while you stay in full control." />
-                        <FeatureCard icon="⌨" title="Keyboard-First Review"
+                        <FeatureCard index="04" title="Keyboard-First Review"
                             description="Swipe through jobs with keyboard shortcuts. Review hundreds of listings in minutes, not hours." />
-                        <FeatureCard icon="📊" title="Application Tracking"
+                        <FeatureCard index="05" title="Application Tracking"
                             description="One dashboard to see every application — draft, pending, submitted, or failed — with full history." />
-                        <FeatureCard icon="🔒" title="Privacy First"
+                        <FeatureCard index="06" title="Privacy First"
                             description="Supports local Ollama models for fully offline AI. Your resume never has to leave your machine." />
                     </div>
                 </div>
@@ -132,10 +132,10 @@ export default function HomePage() {
     );
 }
 
-function FeatureCard({ icon, title, description }: { icon: string; title: string; description: string }) {
+function FeatureCard({ index, title, description }: { index: string; title: string; description: string }) {
     return (
         <div className="p-6 rounded-xl border border-[#1a1a1a] bg-[#0a0a0a] hover:border-[#2a2a2a] hover:bg-[#0f0f0f] transition-all duration-200">
-            <div className="text-2xl mb-4">{icon}</div>
+            <div className="text-xs font-mono text-[#e4a820]/60 mb-4 tracking-widest">{index}</div>
             <h3 className="text-white font-semibold mb-2 tracking-tight">{title}</h3>
             <p className="text-zinc-500 text-sm leading-relaxed">{description}</p>
         </div>

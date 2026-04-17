@@ -25,14 +25,14 @@ interface ApplicationsListProps {
 }
 
 function ScoreBar({ score }: { score: number }) {
-    const color = score >= 70 ? 'bg-green-500' : score >= 45 ? 'bg-yellow-500' : 'bg-red-500';
-    const label = score >= 70 ? 'text-green-700' : score >= 45 ? 'text-yellow-700' : 'text-red-700';
+    const color = score >= 70 ? 'bg-green-500' : score >= 45 ? 'bg-[#e4a820]' : 'bg-red-500';
+    const textColor = score >= 70 ? 'text-green-400' : score >= 45 ? 'text-[#e4a820]' : 'text-red-400';
     return (
         <div className="flex items-center gap-3 mb-4">
-            <div className="flex-1 h-2 bg-gray-100 dark:bg-gray-700 rounded-full overflow-hidden">
+            <div className="flex-1 h-1.5 bg-[#1a1a1a] rounded-full overflow-hidden">
                 <div className={`h-full rounded-full ${color} transition-all`} style={{ width: `${score}%` }} />
             </div>
-            <span className={`text-sm font-bold w-12 text-right ${label}`}>{score}/100</span>
+            <span className={`text-xs font-bold w-12 text-right tabular-nums ${textColor}`}>{score}/100</span>
         </div>
     );
 }
@@ -58,10 +58,7 @@ function AnalysisPanel({ appId }: { appId: string }) {
 
     if (state === 'idle') {
         return (
-            <button
-                onClick={run}
-                className="text-sm font-medium text-indigo-600 dark:text-indigo-400 hover:underline"
-            >
+            <button onClick={run} className="text-xs font-medium text-[#e4a820] hover:text-[#f0b830] transition-colors">
                 Analyze with AI →
             </button>
         );
@@ -69,38 +66,34 @@ function AnalysisPanel({ appId }: { appId: string }) {
 
     if (state === 'loading') {
         return (
-            <div className="mt-4 flex items-center gap-2 text-sm text-gray-500">
-                <div className="w-4 h-4 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin" />
-                Analyzing resume against job description…
+            <div className="mt-4 flex items-center gap-2 text-xs text-zinc-500">
+                <div className="w-3.5 h-3.5 border border-[#e4a820] border-t-transparent rounded-full animate-spin" />
+                Analyzing resume against job description...
             </div>
         );
     }
 
     if (state === 'error') {
-        return (
-            <p className="mt-4 text-sm text-red-500">{error}</p>
-        );
+        return <p className="mt-4 text-xs text-red-400">{error}</p>;
     }
 
     if (!analysis) return null;
 
     return (
-        <div className="mt-4 border-t border-gray-100 dark:border-gray-700 pt-4 space-y-4">
-            {/* Score + summary */}
+        <div className="mt-5 border-t border-[#1a1a1a] pt-5 space-y-5">
             <div>
-                <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-1">Fit Score</p>
+                <p className="label mb-2">Fit Score</p>
                 <ScoreBar score={analysis.fitScore} />
-                <p className="text-sm text-gray-700 dark:text-gray-300">{analysis.summary}</p>
+                <p className="text-sm text-zinc-400 leading-relaxed">{analysis.summary}</p>
             </div>
 
-            {/* Strengths */}
             {analysis.strengths.length > 0 && (
                 <div>
-                    <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">What looks good</p>
-                    <ul className="space-y-1">
+                    <p className="label mb-2">Strengths</p>
+                    <ul className="space-y-1.5">
                         {analysis.strengths.map((s, i) => (
-                            <li key={i} className="flex items-start gap-2 text-sm text-gray-700 dark:text-gray-300">
-                                <span className="text-green-500 mt-0.5 shrink-0">✓</span>
+                            <li key={i} className="flex items-start gap-2 text-sm text-zinc-400">
+                                <span className="text-green-500 mt-0.5 shrink-0 text-xs font-bold">+</span>
                                 {s}
                             </li>
                         ))}
@@ -108,44 +101,37 @@ function AnalysisPanel({ appId }: { appId: string }) {
                 </div>
             )}
 
-            {/* Improvements */}
             {analysis.improvements.length > 0 && (
                 <div>
-                    <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">Suggested improvements</p>
+                    <p className="label mb-2">Suggested Improvements</p>
                     <ul className="space-y-3">
                         {analysis.improvements.map((imp, i) => (
                             <li key={i} className="text-sm">
                                 <div className="flex items-center gap-1.5 mb-0.5">
-                                    <span className="text-yellow-500">⚠</span>
-                                    <span className="font-medium text-gray-800 dark:text-gray-200">{imp.section}</span>
-                                    <span className="text-gray-400">—</span>
-                                    <span className="text-gray-600 dark:text-gray-400">{imp.issue}</span>
+                                    <span className="text-[#e4a820] text-xs font-bold shrink-0">!</span>
+                                    <span className="font-medium text-zinc-300">{imp.section}</span>
+                                    <span className="text-zinc-600">—</span>
+                                    <span className="text-zinc-500">{imp.issue}</span>
                                 </div>
-                                <p className="ml-5 text-gray-500 dark:text-gray-400 italic">{imp.suggestion}</p>
+                                <p className="ml-4 text-zinc-600 text-xs italic">{imp.suggestion}</p>
                             </li>
                         ))}
                     </ul>
                 </div>
             )}
 
-            {/* Missing keywords */}
             {analysis.missingKeywords.length > 0 && (
                 <div>
-                    <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">Missing keywords</p>
+                    <p className="label mb-2">Missing Keywords</p>
                     <div className="flex flex-wrap gap-1.5">
                         {analysis.missingKeywords.map(kw => (
-                            <span
-                                key={kw}
-                                className="px-2 py-0.5 text-xs rounded-full bg-red-50 dark:bg-red-900/20 text-red-700 dark:text-red-300 border border-red-100 dark:border-red-800"
-                            >
-                                {kw}
-                            </span>
+                            <span key={kw} className="badge-red text-xs">{kw}</span>
                         ))}
                     </div>
                 </div>
             )}
 
-            <button onClick={() => { setState('idle'); setAnalysis(null); }} className="text-xs text-gray-400 hover:text-gray-600">
+            <button onClick={() => { setState('idle'); setAnalysis(null); }} className="text-xs text-zinc-600 hover:text-zinc-400 transition-colors">
                 Close analysis
             </button>
         </div>
@@ -156,9 +142,9 @@ export default function ApplicationsList({ initialApplications }: ApplicationsLi
     const [applications, setApplications] = useState<Application[]>(initialApplications);
     const [pendingId, setPendingId] = useState<string | null>(null);
 
-    const pending = applications.filter(a => a.status === 'PENDING_APPROVAL' || a.status === 'DRAFT');
+    const pending   = applications.filter(a => a.status === 'PENDING_APPROVAL' || a.status === 'DRAFT');
     const submitted = applications.filter(a => a.status === 'SUBMITTED');
-    const rejected = applications.filter(a => a.status === 'REJECTED' || a.status === 'FAILED');
+    const rejected  = applications.filter(a => a.status === 'REJECTED' || a.status === 'FAILED');
 
     async function handleApprove(app: Application) {
         setPendingId(app.id);
@@ -169,9 +155,7 @@ export default function ApplicationsList({ initialApplications }: ApplicationsLi
                 setApplications(prev =>
                     prev.map(a => a.id === app.id ? { ...a, status: 'SUBMITTED', submittedAt: new Date().toISOString() } : a)
                 );
-                if (data.applyUrl) {
-                    window.open(data.applyUrl, '_blank', 'noopener,noreferrer');
-                }
+                if (data.applyUrl) window.open(data.applyUrl, '_blank', 'noopener,noreferrer');
             }
         } finally {
             setPendingId(null);
@@ -183,9 +167,7 @@ export default function ApplicationsList({ initialApplications }: ApplicationsLi
         try {
             const res = await fetch(`/api/applications/${id}/reject`, { method: 'POST' });
             if (res.ok) {
-                setApplications(prev =>
-                    prev.map(a => a.id === id ? { ...a, status: 'REJECTED' } : a)
-                );
+                setApplications(prev => prev.map(a => a.id === id ? { ...a, status: 'REJECTED' } : a));
             }
         } finally {
             setPendingId(null);
@@ -193,40 +175,37 @@ export default function ApplicationsList({ initialApplications }: ApplicationsLi
     }
 
     return (
-        <div className="space-y-8">
+        <div className="space-y-10">
+
             {/* Pending Approval */}
             <section>
-                <h2 className="text-xl font-semibold mb-4 text-gray-900 dark:text-white flex items-center gap-2">
-                    Pending Approval
-                    <span className="text-sm font-normal text-gray-500 bg-gray-100 dark:bg-gray-800 px-2 py-1 rounded-full">
+                <div className="flex items-center gap-3 mb-5">
+                    <h2 className="text-sm font-medium text-zinc-400 uppercase tracking-widest">Pending Approval</h2>
+                    <span className="text-xs font-mono text-[#e4a820] bg-[#e4a820]/10 border border-[#e4a820]/20 px-2 py-0.5 rounded-full">
                         {pending.length}
                     </span>
-                </h2>
+                </div>
 
                 {pending.length === 0 ? (
-                    <p className="text-gray-500 italic text-sm">No applications pending approval.</p>
+                    <p className="text-zinc-600 text-sm italic">No applications pending approval.</p>
                 ) : (
-                    <div className="grid gap-4">
+                    <div className="space-y-3">
                         {pending.map(app => (
-                            <div key={app.id} className="card border-l-4 border-l-yellow-500">
+                            <div key={app.id} className="card border-l-2 border-l-[#e4a820]">
                                 <div className="flex justify-between items-start gap-4">
                                     <div className="min-w-0">
-                                        <h3 className="text-lg font-bold text-gray-900 dark:text-white truncate">{app.job.title}</h3>
-                                        <p className="text-gray-600 dark:text-gray-300">{app.job.company}</p>
+                                        <h3 className="text-base font-semibold text-white truncate">{app.job.title}</h3>
+                                        <p className="text-zinc-400 text-sm">{app.job.company}</p>
                                         {app.job.location && (
-                                            <p className="text-sm text-gray-400">{app.job.location}</p>
+                                            <p className="text-zinc-600 text-xs mt-0.5">{app.job.location}</p>
                                         )}
-                                        <div className="mt-2 flex items-center gap-3 flex-wrap">
-                                            <span className="text-sm text-gray-500">
+                                        <div className="mt-2 flex items-center gap-4">
+                                            <span className="text-xs text-zinc-500">
                                                 {app.status === 'DRAFT' ? 'Resume tailored — ready to review' : 'Ready to submit'}
                                             </span>
-                                            <a
-                                                href={app.job.applyUrl}
-                                                target="_blank"
-                                                rel="noopener noreferrer"
-                                                className="text-sm text-primary-600 hover:underline"
-                                            >
-                                                View job posting →
+                                            <a href={app.job.applyUrl} target="_blank" rel="noopener noreferrer"
+                                                className="text-xs text-[#e4a820] hover:text-[#f0b830] transition-colors">
+                                                View posting →
                                             </a>
                                         </div>
                                     </div>
@@ -234,20 +213,22 @@ export default function ApplicationsList({ initialApplications }: ApplicationsLi
                                         <button
                                             onClick={() => handleReject(app.id)}
                                             disabled={pendingId === app.id}
-                                            className="btn-secondary text-red-600 bg-red-50 hover:bg-red-100 dark:bg-red-900/20 dark:hover:bg-red-900/40 disabled:opacity-50"
+                                            className="btn-ghost text-red-400 hover:text-red-300 hover:bg-red-500/10 text-xs px-3 py-1.5"
                                         >
                                             {pendingId === app.id ? '...' : 'Delete'}
                                         </button>
                                         <button
                                             onClick={() => handleApprove(app)}
                                             disabled={pendingId === app.id}
-                                            className="btn-primary disabled:opacity-50"
+                                            className="btn-primary text-xs px-3 py-1.5"
                                         >
                                             {pendingId === app.id ? '...' : 'Approve & Submit'}
                                         </button>
                                     </div>
                                 </div>
-                                <AnalysisPanel appId={app.id} />
+                                <div className="mt-4">
+                                    <AnalysisPanel appId={app.id} />
+                                </div>
                             </div>
                         ))}
                     </div>
@@ -256,62 +237,62 @@ export default function ApplicationsList({ initialApplications }: ApplicationsLi
 
             {/* Submitted */}
             <section>
-                <h2 className="text-xl font-semibold mb-4 text-gray-900 dark:text-white flex items-center gap-2">
-                    Submitted
-                    <span className="text-sm font-normal text-gray-500 bg-gray-100 dark:bg-gray-800 px-2 py-1 rounded-full">
+                <div className="flex items-center gap-3 mb-5">
+                    <h2 className="text-sm font-medium text-zinc-400 uppercase tracking-widest">Submitted</h2>
+                    <span className="text-xs font-mono text-green-400 bg-green-500/10 border border-green-500/20 px-2 py-0.5 rounded-full">
                         {submitted.length}
                     </span>
-                </h2>
-                <div className="grid gap-3">
-                    {submitted.length === 0 ? (
-                        <div className="card text-gray-500 italic text-sm">No submitted applications yet.</div>
-                    ) : (
-                        submitted.map(app => (
+                </div>
+                {submitted.length === 0 ? (
+                    <p className="text-zinc-600 text-sm italic">No submitted applications yet.</p>
+                ) : (
+                    <div className="space-y-2">
+                        {submitted.map(app => (
                             <div key={app.id} className="card">
                                 <div className="flex justify-between items-start gap-4">
                                     <div className="min-w-0">
-                                        <h3 className="font-medium text-gray-900 dark:text-white">{app.job.title}</h3>
-                                        <p className="text-sm text-gray-600 dark:text-gray-400">{app.job.company}</p>
-                                        <a
-                                            href={app.job.applyUrl}
-                                            target="_blank"
-                                            rel="noopener noreferrer"
-                                            className="text-xs text-primary-600 hover:underline mt-0.5 inline-block"
-                                        >
+                                        <h3 className="font-medium text-white text-sm">{app.job.title}</h3>
+                                        <p className="text-zinc-500 text-xs mt-0.5">{app.job.company}</p>
+                                        <a href={app.job.applyUrl} target="_blank" rel="noopener noreferrer"
+                                            className="text-xs text-[#e4a820] hover:text-[#f0b830] transition-colors mt-1 inline-block">
                                             View posting →
                                         </a>
                                     </div>
-                                    <div className="text-sm text-gray-500 shrink-0 ml-4 text-right">
-                                        <div className="text-green-600 font-medium text-xs mb-1">Submitted</div>
-                                        {app.submittedAt
-                                            ? formatDistanceToNow(new Date(app.submittedAt), { addSuffix: true })
-                                            : 'Just now'}
+                                    <div className="text-right shrink-0">
+                                        <span className="text-xs font-medium text-green-400">Submitted</span>
+                                        <p className="text-zinc-600 text-xs mt-0.5">
+                                            {app.submittedAt
+                                                ? formatDistanceToNow(new Date(app.submittedAt), { addSuffix: true })
+                                                : 'Just now'}
+                                        </p>
                                     </div>
                                 </div>
-                                <AnalysisPanel appId={app.id} />
+                                <div className="mt-4">
+                                    <AnalysisPanel appId={app.id} />
+                                </div>
                             </div>
-                        ))
-                    )}
-                </div>
+                        ))}
+                    </div>
+                )}
             </section>
 
             {/* Rejected / Failed */}
             {rejected.length > 0 && (
                 <section>
-                    <h2 className="text-xl font-semibold mb-4 text-gray-500 dark:text-gray-400 flex items-center gap-2">
-                        Rejected
-                        <span className="text-sm font-normal bg-gray-100 dark:bg-gray-800 px-2 py-1 rounded-full">
+                    <div className="flex items-center gap-3 mb-5">
+                        <h2 className="text-sm font-medium text-zinc-600 uppercase tracking-widest">Rejected</h2>
+                        <span className="text-xs font-mono text-zinc-600 bg-[#111] border border-[#1a1a1a] px-2 py-0.5 rounded-full">
                             {rejected.length}
                         </span>
-                    </h2>
-                    <div className="card divide-y divide-gray-100 dark:divide-gray-800 p-0 overflow-hidden opacity-60">
+                    </div>
+                    <div className="card divide-y divide-[#111111] p-0 overflow-hidden opacity-50">
                         {rejected.map(app => (
-                            <div key={app.id} className="p-4 sm:p-6 flex justify-between items-center">
+                            <div key={app.id} className="px-5 py-4 flex justify-between items-center">
                                 <div>
-                                    <h3 className="font-medium text-gray-700 dark:text-gray-300">{app.job.title}</h3>
-                                    <p className="text-sm text-gray-500">{app.job.company}</p>
+                                    <h3 className="font-medium text-zinc-400 text-sm">{app.job.title}</h3>
+                                    <p className="text-xs text-zinc-600">{app.job.company}</p>
                                 </div>
-                                <span className="text-xs text-gray-400 ml-4 shrink-0">
+                                <span className="text-xs text-zinc-600 ml-4 shrink-0">
                                     {app.status === 'FAILED' ? 'Failed' : 'Deleted'}
                                 </span>
                             </div>
