@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import Link from 'next/link';
 import JobCard, { Job } from './JobCard';
@@ -9,8 +9,13 @@ interface JobReviewInterfaceProps {
     hasResume: boolean;
 }
 
+type FilterMode = 'top' | 'all';
+
+const MIN_SCORE_FOR_TOP = 50;
+
 export default function JobReviewInterface({ hasResume }: JobReviewInterfaceProps) {
-    const [jobs, setJobs] = useState<Job[]>([]);
+    const [allJobs, setAllJobs] = useState<Job[]>([]);
+    const [filterMode, setFilterMode] = useState<FilterMode>('top');
     const [loading, setLoading] = useState(true);
     const [currentIndex, setCurrentIndex] = useState(0);
     const [reviewedCount, setReviewedCount] = useState(0);
@@ -25,13 +30,22 @@ export default function JobReviewInterface({ hasResume }: JobReviewInterfaceProp
         try {
             const res = await fetch('/api/jobs?limit=50');
             const data = await res.json();
-            setJobs(data.jobs || []);
+            setAllJobs(data.jobs || []);
+            setCurrentIndex(0);
         } catch (error) {
             console.error('Failed to fetch jobs', error);
         } finally {
             setLoading(false);
         }
     };
+
+    // Filter jobs based on mode — "top" hides low-relevance jobs
+    const jobs = useMemo(() => {
+        if (filterMode === 'all') return allJobs;
+        const filtered = allJobs.filter(j => (j.relevanceScore ?? 50) >= MIN_SCORE_FOR_TOP);
+        // Fall back to all jobs if filtering leaves nothing
+        return filtered.length > 0 ? filtered : allJobs;
+    }, [allJobs, filterMode]);
 
     const showToast = (message: string, type: 'success' | 'warning') => {
         setToast({ message, type });
@@ -47,12 +61,10 @@ export default function JobReviewInterface({ hasResume }: JobReviewInterfaceProp
             return;
         }
 
-        // Open apply URL immediately (before async fetch) to avoid popup blockers
         if (direction === 'right') {
             window.open(currentJob.applyUrl, '_blank', 'noopener,noreferrer');
         }
 
-        // Advance the card
         setCurrentIndex(prev => prev + 1);
         setReviewedCount(prev => prev + 1);
 
@@ -99,14 +111,29 @@ export default function JobReviewInterface({ hasResume }: JobReviewInterfaceProp
     const nextCard = jobs[currentIndex + 1];
     const isDone = jobs.length === 0 || currentIndex >= jobs.length;
 
+    // Count how many jobs are hidden by the current filter
+    const hiddenCount = filterMode === 'top'
+        ? allJobs.filter(j => (j.relevanceScore ?? 50) < MIN_SCORE_FOR_TOP).length
+        : 0;
+
     if (isDone) {
         return (
             <div className="text-center py-20">
-                <div className="text-6xl mb-4">🎉</div>
                 <h2 className="text-2xl font-bold text-gray-900 dark:text-white">All caught up!</h2>
                 <p className="text-gray-500 mt-2">
                     You reviewed {reviewedCount} job{reviewedCount !== 1 ? 's' : ''} this session.
                 </p>
+                {filterMode === 'top' && hiddenCount > 0 && (
+                    <p className="text-sm text-gray-400 mt-1">
+                        {hiddenCount} lower-match job{hiddenCount !== 1 ? 's' : ''} hidden.{' '}
+                        <button
+                            onClick={() => { setFilterMode('all'); setCurrentIndex(0); }}
+                            className="text-primary-600 dark:text-primary-400 underline hover:no-underline"
+                        >
+                            Show all jobs
+                        </button>
+                    </p>
+                )}
                 <div className="mt-6 flex gap-3 justify-center">
                     <Link href="/applications" className="btn-primary">
                         View Applications
@@ -136,18 +163,54 @@ export default function JobReviewInterface({ hasResume }: JobReviewInterfaceProp
                 </div>
             )}
 
-            {/* Progress */}
-            <div className="text-sm text-gray-500 dark:text-gray-400 text-center">
-                Job {currentIndex + 1} of {jobs.length}
-                {reviewedCount > 0 && (
-                    <span className="ml-3 text-green-600 dark:text-green-400 font-medium">
-                        {reviewedCount} reviewed this session
-                    </span>
-                )}
+            {/* Progress + filter toggle */}
+            <div className="flex items-center justify-between gap-3">
+                <div className="text-sm text-gray-500 dark:text-gray-400">
+                    Job {currentIndex + 1} of {jobs.length}
+                    {reviewedCount > 0 && (
+                        <span className="ml-3 text-green-600 dark:text-green-400 font-medium">
+                            {reviewedCount} reviewed this session
+                        </span>
+                    )}
+                </div>
+
+                {/* Filter mode toggle */}
+                <div className="flex items-center bg-gray-100 dark:bg-gray-800 rounded-lg p-0.5 text-xs font-medium shrink-0">
+                    <button
+                        onClick={() => { setFilterMode('top'); setCurrentIndex(0); }}
+                        className={`px-3 py-1.5 rounded-md transition-colors ${
+                            filterMode === 'top'
+                                ? 'bg-white dark:bg-gray-700 text-gray-900 dark:text-white shadow-sm'
+                                : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200'
+                        }`}
+                    >
+                        Best Match
+                    </button>
+                    <button
+                        onClick={() => { setFilterMode('all'); setCurrentIndex(0); }}
+                        className={`px-3 py-1.5 rounded-md transition-colors ${
+                            filterMode === 'all'
+                                ? 'bg-white dark:bg-gray-700 text-gray-900 dark:text-white shadow-sm'
+                                : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200'
+                        }`}
+                    >
+                        All Jobs
+                        {hiddenCount > 0 && (
+                            <span className="ml-1 text-gray-400">+{hiddenCount}</span>
+                        )}
+                    </button>
+                </div>
             </div>
 
+            {/* Hidden jobs note */}
+            {filterMode === 'top' && hiddenCount > 0 && (
+                <p className="text-xs text-gray-400 dark:text-gray-500 text-center -mt-2">
+                    Showing best matches — {hiddenCount} lower-relevance job{hiddenCount !== 1 ? 's' : ''} hidden
+                </p>
+            )}
+
             {/* Card stack */}
-            <div className="relative w-full" style={{ height: 'calc(100vh - 260px)' }}>
+            <div className="relative w-full" style={{ height: 'calc(100vh - 280px)' }}>
                 <AnimatePresence>
                     {nextCard && (
                         <JobCard

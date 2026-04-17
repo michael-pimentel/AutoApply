@@ -13,6 +13,10 @@ export interface Job {
     applyUrl: string;
     source: string;
     dateFound: Date | string;
+    // Relevance scoring (returned by /api/jobs)
+    relevanceScore?: number;
+    matchedSkills?: string[];
+    otherSkills?: string[];
 }
 
 interface JobCardProps {
@@ -21,20 +25,6 @@ interface JobCardProps {
     active: boolean;
 }
 
-const TECH_SKILLS = [
-    'Python', 'JavaScript', 'TypeScript', 'React', 'Node.js', 'Go', 'Golang',
-    'Java', 'C++', 'C#', 'Rust', 'Swift', 'Kotlin', 'Ruby', 'Scala', 'PHP',
-    'SQL', 'PostgreSQL', 'MySQL', 'MongoDB', 'Redis', 'Elasticsearch',
-    'AWS', 'GCP', 'Azure', 'Docker', 'Kubernetes', 'Terraform', 'Linux',
-    'Git', 'CI/CD', 'GraphQL', 'gRPC', 'Kafka', 'Spark',
-    'Machine Learning', 'Deep Learning', 'PyTorch', 'TensorFlow',
-    'Computer Vision', 'NLP', 'CUDA', 'LLM', 'RAG',
-    'React Native', 'Flutter', 'iOS', 'Android', 'Vue', 'Angular',
-    'Django', 'Flask', 'FastAPI', 'Spring Boot', 'Rails',
-    'Distributed Systems', 'Microservices', 'System Design',
-    'Data Structures', 'Algorithms', 'OOP', 'Pandas', 'NumPy',
-];
-
 const SOURCE_COLORS: Record<string, string> = {
     simplify:   'bg-indigo-50 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-300',
     greenhouse: 'bg-green-50 text-green-700 dark:bg-green-900/30 dark:text-green-300',
@@ -42,14 +32,29 @@ const SOURCE_COLORS: Record<string, string> = {
     ashby:      'bg-purple-50 text-purple-700 dark:bg-purple-900/30 dark:text-purple-300',
 };
 
+const SCORE_STYLES: Record<string, { badge: string; bar: string }> = {
+    green:  { badge: 'bg-green-50 text-green-700 dark:bg-green-900/30 dark:text-green-300 border-green-200 dark:border-green-700', bar: 'bg-green-500' },
+    amber:  { badge: 'bg-amber-50 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300 border-amber-200 dark:border-amber-700',   bar: 'bg-amber-400' },
+    orange: { badge: 'bg-orange-50 text-orange-700 dark:bg-orange-900/30 dark:text-orange-300 border-orange-200 dark:border-orange-700', bar: 'bg-orange-400' },
+    gray:   { badge: 'bg-gray-100 text-gray-500 dark:bg-gray-800 dark:text-gray-400 border-gray-200 dark:border-gray-700',          bar: 'bg-gray-400' },
+};
+
+function scoreColor(score: number): string {
+    if (score >= 75) return 'green';
+    if (score >= 55) return 'amber';
+    if (score >= 35) return 'orange';
+    return 'gray';
+}
+
+function scoreLabel(score: number): string {
+    if (score >= 75) return 'Strong Match';
+    if (score >= 55) return 'Good Match';
+    if (score >= 35) return 'Fair Match';
+    return 'Low Match';
+}
+
 const IS_HTML = (s: string) => /<[a-z][\s\S]*>/i.test(s);
 const IS_PLACEHOLDER = (s: string) => s.length < 300 || s.includes('Apply via the job posting link');
-
-function extractSkills(text: string): string[] {
-    // Strip HTML tags before skill matching
-    const plain = text.replace(/<[^>]*>/g, ' ').toLowerCase();
-    return TECH_SKILLS.filter(skill => plain.includes(skill.toLowerCase())).slice(0, 10);
-}
 
 export default function JobCard({ job, onSwipe, active }: JobCardProps) {
     const x = useMotionValue(0);
@@ -64,7 +69,6 @@ export default function JobCard({ job, onSwipe, active }: JobCardProps) {
         else if (info.offset.x < -100) onSwipe('left');
     };
 
-    // Auto-enrich placeholder descriptions when the card becomes active
     useEffect(() => {
         if (!active || !IS_PLACEHOLDER(liveDesc) || enriching) return;
         let cancelled = false;
@@ -75,14 +79,18 @@ export default function JobCard({ job, onSwipe, active }: JobCardProps) {
             .catch(() => {})
             .finally(() => { if (!cancelled) setEnriching(false); });
         return () => { cancelled = true; };
-    // Only run when this card first becomes active
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [active]);
 
-    const skills = extractSkills(liveDesc);
     const isHtml = IS_HTML(liveDesc);
     const isPlaceholder = IS_PLACEHOLDER(liveDesc);
     const sourceColor = SOURCE_COLORS[job.source] ?? 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300';
+
+    const score = job.relevanceScore;
+    const matchedSkills = job.matchedSkills ?? [];
+    const otherSkills = job.otherSkills ?? [];
+    const color = score !== undefined ? scoreColor(score) : null;
+    const styles = color ? SCORE_STYLES[color] : null;
 
     return (
         <motion.div
@@ -107,9 +115,21 @@ export default function JobCard({ job, onSwipe, active }: JobCardProps) {
                             {job.company}
                         </div>
                     </div>
-                    <div className="flex flex-col items-end text-xs text-gray-500 dark:text-gray-400 shrink-0 pt-0.5">
-                        <span className="font-medium">{job.location}</span>
-                        <span className="mt-0.5">{formatDistanceToNow(new Date(job.dateFound), { addSuffix: true })}</span>
+                    <div className="flex flex-col items-end shrink-0 pt-0.5 gap-1">
+                        {/* Match score badge */}
+                        {score !== undefined && styles && (
+                            <div className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-semibold ${styles.badge}`}>
+                                <div className="w-14 h-1.5 rounded-full bg-gray-200 dark:bg-gray-700 overflow-hidden">
+                                    <div className={`h-full rounded-full transition-all ${styles.bar}`} style={{ width: `${score}%` }} />
+                                </div>
+                                <span>{scoreLabel(score)}</span>
+                            </div>
+                        )}
+                        <div className="text-xs text-gray-500 dark:text-gray-400 text-right">
+                            <span className="font-medium">{job.location}</span>
+                            <br />
+                            <span className="mt-0.5">{formatDistanceToNow(new Date(job.dateFound), { addSuffix: true })}</span>
+                        </div>
                     </div>
                 </div>
 
@@ -132,12 +152,31 @@ export default function JobCard({ job, onSwipe, active }: JobCardProps) {
                     </a>
                 </div>
 
-                {/* Skill chips */}
-                {skills.length > 0 && (
+                {/* Your matched skills (from profile) */}
+                {matchedSkills.length > 0 && (
                     <div className="mt-3">
-                        <p className="text-[10px] font-semibold text-gray-400 uppercase tracking-wider mb-1.5">Skills Mentioned</p>
+                        <p className="text-[10px] font-semibold text-gray-400 uppercase tracking-wider mb-1.5">Your Skills</p>
                         <div className="flex flex-wrap gap-1">
-                            {skills.map(skill => (
+                            {matchedSkills.map(skill => (
+                                <span key={skill} className="px-2 py-0.5 text-xs rounded bg-green-50 dark:bg-green-900/20 text-green-700 dark:text-green-300 border border-green-200 dark:border-green-800 font-medium">
+                                    {skill}
+                                </span>
+                            ))}
+                        </div>
+                    </div>
+                )}
+
+                {/* Other tech skills in the job */}
+                {otherSkills.length > 0 && (
+                    <div className="mt-2">
+                        {matchedSkills.length > 0 && (
+                            <p className="text-[10px] font-semibold text-gray-400 uppercase tracking-wider mb-1.5">Also Mentioned</p>
+                        )}
+                        {matchedSkills.length === 0 && (
+                            <p className="text-[10px] font-semibold text-gray-400 uppercase tracking-wider mb-1.5">Skills Mentioned</p>
+                        )}
+                        <div className="flex flex-wrap gap-1">
+                            {otherSkills.map(skill => (
                                 <span key={skill} className="px-2 py-0.5 text-xs rounded bg-blue-50 dark:bg-blue-900/20 text-blue-700 dark:text-blue-300 border border-blue-100 dark:border-blue-800">
                                     {skill}
                                 </span>
