@@ -2,7 +2,8 @@
   "permissions": {
     "allow": [
       "Bash(find \"c:\\\\Users\\\\mpimm\\\\coding_stuff\\\\AutoApply\\\\app\\\\\\(authenticated\\)\" -name \"page.tsx\" -type f)",
-      "Bash(npm run build)"
+      "Bash(npm run build)",
+      "Bash(cat lib/db/*.ts)"
     ]
   }
 }

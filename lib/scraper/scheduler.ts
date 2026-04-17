@@ -1,4 +1,3 @@
-import cron from 'node-cron';
 import { WebSearchScraper } from './web-search-scraper';
 import { GreenhouseScraper } from './greenhouse-scraper';
 import { LeverScraper } from './lever-scraper';
@@ -44,15 +43,8 @@ export class JobScheduler {
     private isRunning = false;
 
     constructor() {
-        // Daily scrape at 9 AM
-        cron.schedule('0 9 * * *', () => {
-            this.runDailyScrape();
-        });
-
-        // Weekly discovery on Monday at 10 AM
-        cron.schedule('0 10 * * 1', () => {
-            this.runDiscovery();
-        });
+        // Scheduling is handled by Vercel Cron (vercel.json) in production.
+        // In development, trigger scrapes manually via the dashboard or API.
     }
 
     async runDailyScrape() {
