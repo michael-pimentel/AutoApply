@@ -74,6 +74,13 @@ a {
            focus:outline-none focus:ring-1 focus:ring-[#e4a820] focus:border-[#e4a820]
            transition-colors duration-150 text-sm;
   }
+  /* Alias used in profile and other forms */
+  .input-field {
+    @apply w-full px-4 py-2.5 bg-[#111111] border border-[#2a2a2a] rounded-lg
+           text-white placeholder-zinc-600
+           focus:outline-none focus:ring-1 focus:ring-[#e4a820] focus:border-[#e4a820]
+           transition-colors duration-150 text-sm;
+  }
   .label {
     @apply block text-xs font-medium text-zinc-500 uppercase tracking-widest mb-2;
   }

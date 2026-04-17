@@ -50,7 +50,6 @@ export default function JobReviewInterface({ hasResume }: JobReviewInterfaceProp
         // Open apply URL immediately (before async fetch) to avoid popup blockers
         if (direction === 'right') {
             window.open(currentJob.applyUrl, '_blank', 'noopener,noreferrer');
-            showToast(`Opening application for ${currentJob.company}…`, 'success');
         }
 
         // Advance the card
@@ -59,13 +58,21 @@ export default function JobReviewInterface({ hasResume }: JobReviewInterfaceProp
 
         const decision = direction === 'right' ? 'YES' : 'NO';
         try {
-            await fetch(`/api/jobs/${currentJob.id}/review`, {
+            const res = await fetch(`/api/jobs/${currentJob.id}/review`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ decision }),
             });
+            if (!res.ok && res.status === 401) {
+                showToast('Session expired — please log in again', 'warning');
+            } else if (direction === 'right') {
+                showToast(`Saved to Applications — opening ${currentJob.company}`, 'success');
+            }
         } catch (error) {
             console.error('Failed to submit review', error);
+            if (direction === 'right') {
+                showToast(`Opened ${currentJob.company} — could not save (check login)`, 'warning');
+            }
         }
     }, [jobs, currentIndex, hasResume]);
 

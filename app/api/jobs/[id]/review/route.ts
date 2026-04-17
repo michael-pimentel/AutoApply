@@ -7,8 +7,14 @@ export async function POST(
     request: NextRequest,
     { params }: { params: Promise<{ id: string }> }
 ) {
+    let session;
     try {
-        const session = await requireAuth();
+        session = await requireAuth();
+    } catch {
+        return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
+    try {
         const { id: jobId } = await params;
         const body = await request.json();
         const { decision } = body;
