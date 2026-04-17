@@ -4,6 +4,13 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 
+const rules = [
+    { label: '8+ characters', test: (p: string) => p.length >= 8 },
+    { label: 'Uppercase letter', test: (p: string) => /[A-Z]/.test(p) },
+    { label: 'Lowercase letter', test: (p: string) => /[a-z]/.test(p) },
+    { label: 'Number', test: (p: string) => /[0-9]/.test(p) },
+];
+
 export default function SignupPage() {
     const router = useRouter();
     const [email, setEmail] = useState('');
@@ -11,6 +18,7 @@ export default function SignupPage() {
     const [confirmPassword, setConfirmPassword] = useState('');
     const [error, setError] = useState('');
     const [loading, setLoading] = useState(false);
+    const [passwordTouched, setPasswordTouched] = useState(false);
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -83,8 +91,21 @@ export default function SignupPage() {
                                 className="input"
                                 placeholder="••••••••"
                                 value={password}
-                                onChange={(e) => setPassword(e.target.value)}
+                                onChange={(e) => { setPassword(e.target.value); setPasswordTouched(true); }}
                             />
+                            {passwordTouched && (
+                                <div className="mt-2 grid grid-cols-2 gap-1">
+                                    {rules.map(({ label, test }) => {
+                                        const met = test(password);
+                                        return (
+                                            <div key={label} className={`flex items-center gap-1.5 text-xs ${met ? 'text-green-400' : 'text-zinc-500'}`}>
+                                                <span className={`w-1.5 h-1.5 rounded-full ${met ? 'bg-green-400' : 'bg-zinc-600'}`} />
+                                                {label}
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            )}
                         </div>
                         <div>
                             <label htmlFor="confirm-password" className="label">Confirm Password</label>
