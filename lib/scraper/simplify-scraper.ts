@@ -1,4 +1,4 @@
-import { ScrapedJob } from './scraper-base';
+import { ScrapedJob, extractWorkplaceType, extractJobTags } from './scraper-base';
 
 const SIMPLIFY_JSON_URL =
     'https://raw.githubusercontent.com/SimplifyJobs/Summer2026-Internships/dev/.github/scripts/listings.json';
@@ -73,6 +73,8 @@ export class SimplifyScraper {
                 applyUrl: entry.url,
                 source: 'simplify',
                 externalId: entry.id,
+                workplaceType: extractWorkplaceType(location),
+                tags: extractJobTags(entry.title),
             });
         }
 

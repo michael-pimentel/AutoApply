@@ -20,22 +20,46 @@ function backgroundEnrich(jobIds: string[]) {
     });
 }
 
+// Classify a job location relative to the user's location string
+function getLocationTier(jobLocation: string, userLocation: string | null): 'remote' | 'local' | 'instate' | 'national' {
+    const loc = jobLocation.toLowerCase();
+    if (loc.includes('remote')) return 'remote';
+    if (!userLocation) return 'national';
+
+    // Extract 2-letter state abbreviation from "City, ST" format
+    const stateMatch = userLocation.match(/,\s*([A-Za-z]{2})\s*$/);
+    const userState = stateMatch?.[1]?.toLowerCase();
+    if (!userState) return 'national';
+
+    if (loc.includes(userState)) {
+        const userCity = userLocation.split(',')[0]?.toLowerCase().trim();
+        if (userCity && userCity.length > 2 && loc.includes(userCity)) return 'local';
+        return 'instate';
+    }
+
+    return 'national';
+}
+
 export async function GET(request: NextRequest) {
     try {
         const session = await requireAuth();
         const { searchParams } = new URL(request.url);
 
         const page = parseInt(searchParams.get('page') || '1');
-        // Fetch more than needed so scoring has a good pool to pick from
         const limit = parseInt(searchParams.get('limit') || '10');
         const fetchLimit = Math.min(limit * 3, 150);
         const skip = (page - 1) * limit;
+
+        // Optional filters (comma-separated values)
+        const workplaceTypeFilter = searchParams.get('workplaceType')?.split(',').filter(Boolean) ?? [];
+        const tagsFilter = searchParams.get('tags')?.split(',').filter(Boolean) ?? [];
 
         const [jobs, profile] = await Promise.all([
             db.job.findMany({
                 where: {
                     isActive: true,
                     jobReviews: { none: { userId: session.userId } },
+                    ...(workplaceTypeFilter.length > 0 ? { workplaceType: { in: workplaceTypeFilter } } : {}),
                 },
                 orderBy: { dateFound: 'desc' },
                 take: fetchLimit,
@@ -50,9 +74,28 @@ export async function GET(request: NextRequest) {
             .map(j => j.id);
         backgroundEnrich(toEnrich);
 
-        // Score and sort by relevance, then return the requested limit
+        // Score and sort by relevance
         const scored = scoreAndSortJobs(jobs, profile);
-        const result = limit < fetchLimit ? scored.slice(0, limit) : scored;
+
+        // Apply tag filter client-side (tags are stored as JSON, easier to filter here)
+        const tagFiltered = tagsFilter.length === 0 ? scored : scored.filter(j => {
+            if (!j.tags) return false;
+            try {
+                const jobTags: string[] = JSON.parse(j.tags);
+                return tagsFilter.some(t => jobTags.includes(t));
+            } catch {
+                return false;
+            }
+        });
+
+        const userLocation = profile?.location ?? null;
+
+        // Attach workplaceType, parsed tags array, and locationTier to each job
+        const result = tagFiltered.slice(0, limit).map(j => ({
+            ...j,
+            tags: j.tags ? (() => { try { return JSON.parse(j.tags!); } catch { return []; } })() : [],
+            locationTier: getLocationTier(j.location, userLocation),
+        }));
 
         return NextResponse.json({ jobs: result });
     } catch (error) {

@@ -19,7 +19,6 @@ export class Deduplicator {
     }
 
     private async isDuplicate(job: ScrapedJob): Promise<boolean> {
-        // Basic deduplication: Company + Title + ApplyUrl
         const existing = await db.job.findFirst({
             where: {
                 company: job.company,
@@ -41,12 +40,13 @@ export class Deduplicator {
                 applyUrl: job.applyUrl,
                 source: job.source,
                 isActive: true,
+                workplaceType: job.workplaceType ?? null,
+                tags: job.tags ? JSON.stringify(job.tags) : null,
             },
         });
     }
 
     private async updateExistingJob(job: ScrapedJob) {
-        // Just ensure it's marked active
         await db.job.updateMany({
             where: {
                 company: job.company,
@@ -55,7 +55,8 @@ export class Deduplicator {
             },
             data: {
                 isActive: true,
-                // Update description if needed?
+                workplaceType: job.workplaceType ?? undefined,
+                tags: job.tags ? JSON.stringify(job.tags) : undefined,
             },
         });
     }

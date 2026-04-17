@@ -13,6 +13,9 @@ export interface Job {
     applyUrl: string;
     source: string;
     dateFound: Date | string;
+    workplaceType?: string | null;   // 'Remote' | 'Hybrid' | 'OnSite'
+    tags?: string[];                  // ['Frontend', 'ML/AI', ...]
+    locationTier?: string;            // 'remote' | 'local' | 'instate' | 'national'
     // Relevance scoring (returned by /api/jobs)
     relevanceScore?: number;
     matchedSkills?: string[];
@@ -30,6 +33,18 @@ const SOURCE_COLORS: Record<string, string> = {
     greenhouse: 'bg-green-50 text-green-700 dark:bg-green-900/30 dark:text-green-300',
     lever:      'bg-blue-50 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300',
     ashby:      'bg-purple-50 text-purple-700 dark:bg-purple-900/30 dark:text-purple-300',
+};
+
+const WORKPLACE_STYLES: Record<string, string> = {
+    Remote: 'bg-teal-50 text-teal-700 dark:bg-teal-900/30 dark:text-teal-300',
+    Hybrid: 'bg-sky-50 text-sky-700 dark:bg-sky-900/30 dark:text-sky-300',
+    OnSite: 'bg-rose-50 text-rose-700 dark:bg-rose-900/30 dark:text-rose-300',
+};
+
+const WORKPLACE_LABELS: Record<string, string> = {
+    Remote: 'Remote',
+    Hybrid: 'Hybrid',
+    OnSite: 'On-Site',
 };
 
 const SCORE_STYLES: Record<string, { badge: string; bar: string }> = {
@@ -85,6 +100,7 @@ export default function JobCard({ job, onSwipe, active }: JobCardProps) {
     const isHtml = IS_HTML(liveDesc);
     const isPlaceholder = IS_PLACEHOLDER(liveDesc);
     const sourceColor = SOURCE_COLORS[job.source] ?? 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300';
+    const workplaceStyle = job.workplaceType ? WORKPLACE_STYLES[job.workplaceType] : null;
 
     const score = job.relevanceScore;
     const matchedSkills = job.matchedSkills ?? [];
@@ -138,6 +154,16 @@ export default function JobCard({ job, onSwipe, active }: JobCardProps) {
                     <span className={`px-2.5 py-0.5 text-xs font-medium rounded-full ${sourceColor}`}>
                         {job.source}
                     </span>
+                    {workplaceStyle && (
+                        <span className={`px-2.5 py-0.5 text-xs font-medium rounded-full ${workplaceStyle}`}>
+                            {WORKPLACE_LABELS[job.workplaceType!]}
+                        </span>
+                    )}
+                    {(job.tags ?? []).map(tag => (
+                        <span key={tag} className="px-2.5 py-0.5 text-xs font-medium rounded-full bg-violet-50 text-violet-700 dark:bg-violet-900/30 dark:text-violet-300">
+                            {tag}
+                        </span>
+                    ))}
                     <span className="px-2.5 py-0.5 text-xs font-medium rounded-full bg-yellow-50 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-300">
                         Summer 2026
                     </span>

@@ -10,12 +10,26 @@ interface JobReviewInterfaceProps {
 }
 
 type FilterMode = 'top' | 'all';
+type WorkplaceFilter = 'all' | 'Remote' | 'Hybrid' | 'OnSite';
 
 const MIN_SCORE_FOR_TOP = 50;
+
+// 0 = Remote only, 1 = Local, 2 = In-State, 3 = Anywhere (default)
+const DISTANCE_LABELS = ['Remote Only', 'Local', 'In-State', 'Anywhere'];
+const LOCATION_TIER_ORDER = ['remote', 'local', 'instate', 'national'];
+
+const ALL_TAGS = [
+    'Software Engineering', 'Frontend', 'Backend', 'Full Stack',
+    'ML/AI', 'Data', 'Mobile', 'DevOps', 'Security', 'Systems', 'Gaming', 'Quant',
+];
 
 export default function JobReviewInterface({ hasResume }: JobReviewInterfaceProps) {
     const [allJobs, setAllJobs] = useState<Job[]>([]);
     const [filterMode, setFilterMode] = useState<FilterMode>('top');
+    const [workplaceFilter, setWorkplaceFilter] = useState<WorkplaceFilter>('all');
+    const [selectedTags, setSelectedTags] = useState<Set<string>>(new Set());
+    const [distanceLevel, setDistanceLevel] = useState(3); // 3 = Anywhere
+    const [showFilters, setShowFilters] = useState(false);
     const [loading, setLoading] = useState(true);
     const [currentIndex, setCurrentIndex] = useState(0);
     const [reviewedCount, setReviewedCount] = useState(0);
@@ -39,13 +53,48 @@ export default function JobReviewInterface({ hasResume }: JobReviewInterfaceProp
         }
     };
 
-    // Filter jobs based on mode — "top" hides low-relevance jobs
+    const toggleTag = (tag: string) => {
+        setSelectedTags(prev => {
+            const next = new Set(prev);
+            if (next.has(tag)) next.delete(tag);
+            else next.add(tag);
+            return next;
+        });
+        setCurrentIndex(0);
+    };
+
     const jobs = useMemo(() => {
-        if (filterMode === 'all') return allJobs;
-        const filtered = allJobs.filter(j => (j.relevanceScore ?? 50) >= MIN_SCORE_FOR_TOP);
-        // Fall back to all jobs if filtering leaves nothing
-        return filtered.length > 0 ? filtered : allJobs;
-    }, [allJobs, filterMode]);
+        let result = allJobs;
+
+        // Best-match filter
+        if (filterMode === 'top') {
+            const filtered = result.filter(j => (j.relevanceScore ?? 50) >= MIN_SCORE_FOR_TOP);
+            if (filtered.length > 0) result = filtered;
+        }
+
+        // Workplace type filter
+        if (workplaceFilter !== 'all') {
+            result = result.filter(j => j.workplaceType === workplaceFilter);
+        }
+
+        // Category tag filter
+        if (selectedTags.size > 0) {
+            result = result.filter(j =>
+                (j.tags ?? []).some(t => selectedTags.has(t))
+            );
+        }
+
+        // Distance filter
+        if (distanceLevel < 3) {
+            const allowedTiers = LOCATION_TIER_ORDER.slice(0, distanceLevel + 1);
+            // Remote jobs always pass through regardless of distance slider
+            result = result.filter(j =>
+                j.locationTier === 'remote' || allowedTiers.includes(j.locationTier ?? 'national')
+            );
+        }
+
+        return result;
+    }, [allJobs, filterMode, workplaceFilter, selectedTags, distanceLevel]);
 
     const showToast = (message: string, type: 'success' | 'warning') => {
         setToast({ message, type });
@@ -111,10 +160,14 @@ export default function JobReviewInterface({ hasResume }: JobReviewInterfaceProp
     const nextCard = jobs[currentIndex + 1];
     const isDone = jobs.length === 0 || currentIndex >= jobs.length;
 
-    // Count how many jobs are hidden by the current filter
     const hiddenCount = filterMode === 'top'
         ? allJobs.filter(j => (j.relevanceScore ?? 50) < MIN_SCORE_FOR_TOP).length
         : 0;
+
+    const activeFilterCount =
+        (workplaceFilter !== 'all' ? 1 : 0) +
+        selectedTags.size +
+        (distanceLevel < 3 ? 1 : 0);
 
     if (isDone) {
         return (
@@ -131,6 +184,22 @@ export default function JobReviewInterface({ hasResume }: JobReviewInterfaceProp
                             className="text-primary-600 dark:text-primary-400 underline hover:no-underline"
                         >
                             Show all jobs
+                        </button>
+                    </p>
+                )}
+                {activeFilterCount > 0 && (
+                    <p className="text-sm text-gray-400 mt-1">
+                        {activeFilterCount} filter{activeFilterCount !== 1 ? 's' : ''} active.{' '}
+                        <button
+                            onClick={() => {
+                                setWorkplaceFilter('all');
+                                setSelectedTags(new Set());
+                                setDistanceLevel(3);
+                                setCurrentIndex(0);
+                            }}
+                            className="text-primary-600 dark:text-primary-400 underline hover:no-underline"
+                        >
+                            Clear filters
                         </button>
                     </p>
                 )}
@@ -163,7 +232,7 @@ export default function JobReviewInterface({ hasResume }: JobReviewInterfaceProp
                 </div>
             )}
 
-            {/* Progress + filter toggle */}
+            {/* Progress + controls row */}
             <div className="flex items-center justify-between gap-3">
                 <div className="text-sm text-gray-500 dark:text-gray-400">
                     Job {currentIndex + 1} of {jobs.length}
@@ -174,36 +243,150 @@ export default function JobReviewInterface({ hasResume }: JobReviewInterfaceProp
                     )}
                 </div>
 
-                {/* Filter mode toggle */}
-                <div className="flex items-center bg-gray-100 dark:bg-gray-800 rounded-lg p-0.5 text-xs font-medium shrink-0">
+                <div className="flex items-center gap-2 shrink-0">
+                    {/* Filter toggle button */}
                     <button
-                        onClick={() => { setFilterMode('top'); setCurrentIndex(0); }}
-                        className={`px-3 py-1.5 rounded-md transition-colors ${
-                            filterMode === 'top'
-                                ? 'bg-white dark:bg-gray-700 text-gray-900 dark:text-white shadow-sm'
-                                : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200'
+                        onClick={() => setShowFilters(v => !v)}
+                        className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors border ${
+                            showFilters || activeFilterCount > 0
+                                ? 'bg-primary-50 border-primary-200 text-primary-700 dark:bg-primary-900/20 dark:border-primary-700 dark:text-primary-300'
+                                : 'bg-gray-100 border-gray-200 text-gray-500 dark:bg-gray-800 dark:border-gray-700 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200'
                         }`}
                     >
-                        Best Match
-                    </button>
-                    <button
-                        onClick={() => { setFilterMode('all'); setCurrentIndex(0); }}
-                        className={`px-3 py-1.5 rounded-md transition-colors ${
-                            filterMode === 'all'
-                                ? 'bg-white dark:bg-gray-700 text-gray-900 dark:text-white shadow-sm'
-                                : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200'
-                        }`}
-                    >
-                        All Jobs
-                        {hiddenCount > 0 && (
-                            <span className="ml-1 text-gray-400">+{hiddenCount}</span>
+                        <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                            <path strokeLinecap="round" strokeLinejoin="round" d="M3 4h18M7 12h10M11 20h2" />
+                        </svg>
+                        Filters
+                        {activeFilterCount > 0 && (
+                            <span className="ml-0.5 bg-primary-600 text-white rounded-full w-4 h-4 flex items-center justify-center text-[10px] font-bold">
+                                {activeFilterCount}
+                            </span>
                         )}
                     </button>
+
+                    {/* Best match / All toggle */}
+                    <div className="flex items-center bg-gray-100 dark:bg-gray-800 rounded-lg p-0.5 text-xs font-medium">
+                        <button
+                            onClick={() => { setFilterMode('top'); setCurrentIndex(0); }}
+                            className={`px-3 py-1.5 rounded-md transition-colors ${
+                                filterMode === 'top'
+                                    ? 'bg-white dark:bg-gray-700 text-gray-900 dark:text-white shadow-sm'
+                                    : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200'
+                            }`}
+                        >
+                            Best Match
+                        </button>
+                        <button
+                            onClick={() => { setFilterMode('all'); setCurrentIndex(0); }}
+                            className={`px-3 py-1.5 rounded-md transition-colors ${
+                                filterMode === 'all'
+                                    ? 'bg-white dark:bg-gray-700 text-gray-900 dark:text-white shadow-sm'
+                                    : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200'
+                            }`}
+                        >
+                            All Jobs
+                            {hiddenCount > 0 && (
+                                <span className="ml-1 text-gray-400">+{hiddenCount}</span>
+                            )}
+                        </button>
+                    </div>
                 </div>
             </div>
 
+            {/* Filter panel */}
+            <AnimatePresence>
+                {showFilters && (
+                    <motion.div
+                        key="filters"
+                        initial={{ opacity: 0, height: 0 }}
+                        animate={{ opacity: 1, height: 'auto' }}
+                        exit={{ opacity: 0, height: 0 }}
+                        transition={{ duration: 0.2 }}
+                        className="overflow-hidden"
+                    >
+                        <div className="bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl p-4 flex flex-col gap-4">
+                            {/* Work type */}
+                            <div>
+                                <p className="text-[10px] font-semibold text-gray-400 uppercase tracking-wider mb-2">Work Type</p>
+                                <div className="flex gap-2 flex-wrap">
+                                    {(['all', 'Remote', 'Hybrid', 'OnSite'] as WorkplaceFilter[]).map(opt => (
+                                        <button
+                                            key={opt}
+                                            onClick={() => { setWorkplaceFilter(opt); setCurrentIndex(0); }}
+                                            className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
+                                                workplaceFilter === opt
+                                                    ? 'bg-primary-600 border-primary-600 text-white'
+                                                    : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:border-primary-400 hover:text-primary-600 dark:hover:text-primary-400'
+                                            }`}
+                                        >
+                                            {opt === 'all' ? 'All' : opt === 'OnSite' ? 'On-Site' : opt}
+                                        </button>
+                                    ))}
+                                </div>
+                            </div>
+
+                            {/* Distance slider (for onsite/hybrid jobs) */}
+                            <div>
+                                <div className="flex justify-between items-center mb-2">
+                                    <p className="text-[10px] font-semibold text-gray-400 uppercase tracking-wider">Max Distance</p>
+                                    <span className="text-xs font-medium text-primary-600 dark:text-primary-400">
+                                        {DISTANCE_LABELS[distanceLevel]}
+                                    </span>
+                                </div>
+                                <input
+                                    type="range"
+                                    min={0}
+                                    max={3}
+                                    step={1}
+                                    value={distanceLevel}
+                                    onChange={e => { setDistanceLevel(Number(e.target.value)); setCurrentIndex(0); }}
+                                    className="w-full h-1.5 rounded-full appearance-none bg-gray-200 dark:bg-gray-700 accent-primary-600 cursor-pointer"
+                                />
+                                <div className="flex justify-between text-[9px] text-gray-400 mt-1">
+                                    {DISTANCE_LABELS.map(l => <span key={l}>{l}</span>)}
+                                </div>
+                                <p className="text-[10px] text-gray-400 mt-1">Remote jobs always shown regardless of slider.</p>
+                            </div>
+
+                            {/* Job category tags */}
+                            <div>
+                                <div className="flex justify-between items-center mb-2">
+                                    <p className="text-[10px] font-semibold text-gray-400 uppercase tracking-wider">Job Category</p>
+                                    {selectedTags.size > 0 && (
+                                        <button
+                                            onClick={() => { setSelectedTags(new Set()); setCurrentIndex(0); }}
+                                            className="text-[10px] text-primary-600 dark:text-primary-400 hover:underline"
+                                        >
+                                            Clear
+                                        </button>
+                                    )}
+                                </div>
+                                <div className="flex flex-wrap gap-1.5">
+                                    {ALL_TAGS.map(tag => (
+                                        <button
+                                            key={tag}
+                                            onClick={() => toggleTag(tag)}
+                                            className={`px-2.5 py-1 rounded-full text-xs font-medium border transition-colors ${
+                                                selectedTags.has(tag)
+                                                    ? 'bg-violet-600 border-violet-600 text-white'
+                                                    : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:border-violet-400 hover:text-violet-600 dark:hover:text-violet-400'
+                                            }`}
+                                        >
+                                            {tag}
+                                        </button>
+                                    ))}
+                                </div>
+                                {selectedTags.size > 0 && (
+                                    <p className="text-[10px] text-gray-400 mt-1.5">Showing jobs matching any selected category.</p>
+                                )}
+                            </div>
+                        </div>
+                    </motion.div>
+                )}
+            </AnimatePresence>
+
             {/* Hidden jobs note */}
-            {filterMode === 'top' && hiddenCount > 0 && (
+            {filterMode === 'top' && hiddenCount > 0 && !showFilters && (
                 <p className="text-xs text-gray-400 dark:text-gray-500 text-center -mt-2">
                     Showing best matches — {hiddenCount} lower-relevance job{hiddenCount !== 1 ? 's' : ''} hidden
                 </p>

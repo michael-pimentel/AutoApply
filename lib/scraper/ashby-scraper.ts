@@ -1,4 +1,4 @@
-import { BaseScraper, ScrapedJob } from './scraper-base';
+import { BaseScraper, ScrapedJob, extractJobTags } from './scraper-base';
 
 interface AshbyPosting {
     id: string;
@@ -77,6 +77,12 @@ export class AshbyScraper extends BaseScraper {
                 description = `${posting.title} at ${companyName} (${posting.locationName || 'Remote'}). Apply via the job posting link.`;
             }
 
+            const workplaceType = posting.workplaceType === 'OnSite'
+                ? 'OnSite'
+                : posting.workplaceType === 'Hybrid'
+                    ? 'Hybrid'
+                    : 'Remote';
+
             jobs.push({
                 title: posting.title,
                 company: companyName,
@@ -85,6 +91,8 @@ export class AshbyScraper extends BaseScraper {
                 applyUrl,
                 source: 'ashby',
                 externalId: posting.id,
+                workplaceType,
+                tags: extractJobTags(posting.title),
             });
         }
 

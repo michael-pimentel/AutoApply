@@ -1,4 +1,4 @@
-import { BaseScraper, ScrapedJob } from './scraper-base';
+import { BaseScraper, ScrapedJob, extractWorkplaceType, extractJobTags } from './scraper-base';
 
 export class LeverScraper extends BaseScraper {
     async scrape(boardUrl: string): Promise<ScrapedJob[]> {
@@ -41,6 +41,8 @@ export class LeverScraper extends BaseScraper {
                     applyUrl: relativeUrl,
                     source: 'lever',
                     externalId: relativeUrl.split('/').pop(),
+                    workplaceType: extractWorkplaceType(location),
+                    tags: extractJobTags(title),
                 });
 
                 await this.delay(500);

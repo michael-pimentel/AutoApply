@@ -81,6 +81,8 @@ model Job {
   dateFound   DateTime @default(now())
   isActive    Boolean  @default(true)
   requirementsSummary String? // JSON string of extracted requirements (role, skills, etc.)
+  workplaceType String? // 'Remote' | 'Hybrid' | 'OnSite'
+  tags          String? // JSON array of category tags e.g. '["Frontend","ML/AI"]'
   
   // Relations
   jobReviews       JobReview[]

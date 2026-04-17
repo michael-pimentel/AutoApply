@@ -1,4 +1,4 @@
-import { BaseScraper, ScrapedJob } from './scraper-base';
+import { BaseScraper, ScrapedJob, extractWorkplaceType, extractJobTags } from './scraper-base';
 
 export class GreenhouseScraper extends BaseScraper {
     async scrape(boardUrl: string): Promise<ScrapedJob[]> {
@@ -51,6 +51,8 @@ export class GreenhouseScraper extends BaseScraper {
                     applyUrl,
                     source: 'greenhouse',
                     externalId: relativeUrl.split('/').pop(),
+                    workplaceType: extractWorkplaceType(location),
+                    tags: extractJobTags(title),
                 });
 
                 // Be nice to the server
