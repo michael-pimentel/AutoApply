@@ -1,21 +1,15 @@
 import { NextResponse } from 'next/server';
-import { initScheduler } from '@/lib/scraper/scheduler';
+import { JobScheduler } from '@/lib/scraper/scheduler';
 import { requireAuth } from '@/lib/auth/session';
 
 export async function POST() {
     try {
         await requireAuth();
 
-        // Trigger the scrape in background
-        const scheduler = initScheduler();
+        const scheduler = new JobScheduler();
+        const stats = await scheduler.runDailyScrape();
 
-        // Don't await, let it run
-        scheduler.runDailyScrape().catch(console.error);
-
-        return NextResponse.json({
-            success: true,
-            message: 'Scraping started in background'
-        });
+        return NextResponse.json({ success: true, ...stats });
     } catch (error) {
         return NextResponse.json(
             { error: 'Unauthorized' },

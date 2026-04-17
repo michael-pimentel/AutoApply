@@ -2,8 +2,9 @@ import { NextResponse } from 'next/server';
 import { JobScheduler } from '@/lib/scraper/scheduler';
 import { db } from '@/lib/db/db';
 
-// This route is called by Vercel Cron (configured in vercel.json)
-// It is protected by a shared secret set in CRON_SECRET env var
+// Vercel Hobby plan: 60s max function duration
+export const maxDuration = 60;
+
 export async function GET(request: Request) {
     const authHeader = request.headers.get('authorization');
     if (authHeader !== `Bearer ${process.env.CRON_SECRET}`) {
@@ -11,7 +12,7 @@ export async function GET(request: Request) {
     }
 
     try {
-        // Delete jobs older than 28 days that haven't been reviewed or applied to
+        // Prune jobs older than 28 days with no user activity
         const cutoff = new Date(Date.now() - 28 * 24 * 60 * 60 * 1000);
         const deleted = await db.job.deleteMany({
             where: {
@@ -20,12 +21,15 @@ export async function GET(request: Request) {
                 applications: { none: {} },
             },
         });
-        console.log(`Pruned ${deleted.count} stale jobs older than 28 days`);
+        console.log(`Pruned ${deleted.count} stale jobs`);
 
+        // Await the scrape — background tasks get killed immediately after response on Vercel serverless.
+        // The scheduler stops itself if it's running close to the 60s limit.
         const scheduler = new JobScheduler();
-        // Run in background — Vercel cron has a 60s timeout on Hobby plan
-        scheduler.runDailyScrape().catch(console.error);
-        return NextResponse.json({ success: true, message: 'Scrape started', pruned: deleted.count });
+        const stats = await scheduler.runDailyScrape();
+
+        console.log('Cron complete:', stats);
+        return NextResponse.json({ success: true, pruned: deleted.count, ...stats });
     } catch (error) {
         console.error('Cron scrape error:', error);
         return NextResponse.json({ error: 'Scrape failed' }, { status: 500 });
