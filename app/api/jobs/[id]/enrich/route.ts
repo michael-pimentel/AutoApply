@@ -9,13 +9,13 @@ const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML,
 const ALLOWED = new Set(['p','ul','ol','li','h1','h2','h3','h4','h5','strong','b','em','i','br','div','span','section','article']);
 
 function sanitizeHtml(html: string): string {
-    const $ = cheerio.load(html, { decodeEntities: false });
+    const $ = cheerio.load(html);
     // Remove non-content tags entirely
     $('script,style,noscript,iframe,form,input,button,nav,header,footer,aside,[role="navigation"],[role="banner"],[role="complementary"]').remove();
     // Strip disallowed tags but keep their inner text/children
     $('*').each((_, el) => {
         if (el.type !== 'tag') return;
-        const tag = (el as cheerio.Element & { name: string }).name?.toLowerCase();
+        const tag = (el as unknown as { name: string }).name?.toLowerCase();
         if (!ALLOWED.has(tag)) {
             // Replace the element with its inner content
             $(el).replaceWith($(el).html() ?? '');

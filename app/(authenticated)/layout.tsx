@@ -32,6 +32,7 @@ export default async function AuthenticatedLayout({
                                 <NavLink href="/resumes">Resumes</NavLink>
                                 <NavLink href="/applications">Applications</NavLink>
                                 <NavLink href="/autopilot">Autopilot</NavLink>
+                                <NavLink href="/profile">Profile</NavLink>
                             </div>
                         </div>
                         <div className="flex items-center gap-4">
@@ -51,6 +52,7 @@ export default async function AuthenticatedLayout({
                         <MobileNavLink href="/resumes">Resumes</MobileNavLink>
                         <MobileNavLink href="/applications">Applications</MobileNavLink>
                         <MobileNavLink href="/autopilot">Bot</MobileNavLink>
+                        <MobileNavLink href="/profile">Profile</MobileNavLink>
                     </div>
                 </div>
             </nav>
