@@ -4,19 +4,19 @@ import { getSession } from '@/lib/auth/session';
 import { formatDistanceToNow } from 'date-fns';
 import ScraperButton from '@/components/ScraperButton';
 
-const STATUS_META: Record<string, { icon: string; label: string; color: string }> = {
-    SUBMITTED:        { icon: '✅', label: 'Submitted',        color: 'text-green-600 dark:text-green-400' },
-    PENDING_APPROVAL: { icon: '⏳', label: 'Pending Approval', color: 'text-yellow-600 dark:text-yellow-400' },
-    DRAFT:            { icon: '⏳', label: 'Tailoring Resume', color: 'text-yellow-600 dark:text-yellow-400' },
-    REJECTED:         { icon: '✕',  label: 'Deleted',          color: 'text-gray-400' },
-    FAILED:           { icon: '⚠️', label: 'Failed',           color: 'text-orange-500' },
+const STATUS_META: Record<string, { label: string; color: string; dot: string }> = {
+    SUBMITTED:        { label: 'Submitted',        color: 'text-green-400',  dot: 'bg-green-400'  },
+    PENDING_APPROVAL: { label: 'Pending Approval', color: 'text-[#e4a820]',  dot: 'bg-[#e4a820]'  },
+    DRAFT:            { label: 'Tailoring',         color: 'text-[#e4a820]',  dot: 'bg-[#e4a820]'  },
+    REJECTED:         { label: 'Rejected',          color: 'text-zinc-600',   dot: 'bg-zinc-600'   },
+    FAILED:           { label: 'Failed',            color: 'text-red-400',    dot: 'bg-red-400'    },
 };
 
 const SOURCE_LABELS: Record<string, string> = {
-    simplify:   'SimplifyJobs',
-    greenhouse: 'Greenhouse',
-    lever:      'Lever',
-    ashby:      'Ashby',
+    simplify:          'SimplifyJobs',
+    greenhouse:        'Greenhouse',
+    lever:             'Lever',
+    ashby:             'Ashby',
     'company-website': 'Company Site',
 };
 
@@ -43,49 +43,55 @@ export default async function DashboardPage() {
         ]);
 
     return (
-        <div className="space-y-6">
-            <header className="flex justify-between items-center">
+        <div className="space-y-8 animate-fade-in">
+
+            {/* Header */}
+            <div className="flex items-start justify-between pt-4">
                 <div>
-                    <h1 className="text-3xl font-bold text-gray-900 dark:text-white">Dashboard</h1>
-                    <p className="text-gray-500 dark:text-gray-400">Welcome back! Here's your application overview.</p>
+                    <h1 className="text-2xl font-semibold text-white tracking-tight">Dashboard</h1>
+                    <p className="text-zinc-500 text-sm mt-1">Your application overview at a glance</p>
                 </div>
                 <Link href="/jobs" className="btn-primary">
-                    Start Reviewing Jobs
+                    Review Jobs
                 </Link>
-            </header>
-
-            {/* Stats Grid */}
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
-                <StatsCard label="Total Jobs Found"   value={jobsFound}             icon="🔍" />
-                <StatsCard label="Jobs Reviewed"      value={jobsReviewed}          icon="👀" />
-                <StatsCard label="Pending Approval"   value={applicationsPending}   icon="⏳" highlight={applicationsPending > 0} />
-                <StatsCard label="Submitted"          value={applicationsSubmitted} icon="✅" />
             </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                {/* Recent Activity */}
-                <div className="card">
-                    <h2 className="text-xl font-semibold mb-4 text-gray-900 dark:text-white">Recent Activity</h2>
+            {/* Stats row */}
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                <StatCard label="Total Jobs"       value={jobsFound}             />
+                <StatCard label="Jobs Reviewed"    value={jobsReviewed}          />
+                <StatCard label="Needs Approval"   value={applicationsPending}   highlight={applicationsPending > 0} />
+                <StatCard label="Submitted"        value={applicationsSubmitted} accent />
+            </div>
+
+            <div className="grid lg:grid-cols-5 gap-4">
+
+                {/* Recent Activity — wider */}
+                <div className="lg:col-span-3 card">
+                    <h2 className="text-sm font-medium text-zinc-400 uppercase tracking-widest mb-5">Recent Activity</h2>
                     {recentApplications.length === 0 ? (
-                        <p className="text-gray-500 text-sm">No activity yet. Start by scraping jobs!</p>
+                        <div className="text-center py-10">
+                            <p className="text-zinc-600 text-sm">No activity yet.</p>
+                            <p className="text-zinc-700 text-xs mt-1">Scrape some jobs to get started.</p>
+                        </div>
                     ) : (
                         <ul className="space-y-3">
                             {recentApplications.map(app => {
-                                const meta = STATUS_META[app.status] ?? { icon: '•', label: app.status, color: 'text-gray-400' };
+                                const meta = STATUS_META[app.status] ?? { label: app.status, color: 'text-zinc-400', dot: 'bg-zinc-600' };
                                 return (
-                                    <li key={app.id} className="flex items-center justify-between gap-3 text-sm">
-                                        <div className="flex items-center gap-2 min-w-0">
-                                            <span>{meta.icon}</span>
-                                            <span className="truncate text-gray-800 dark:text-gray-200 font-medium">
-                                                {app.job.title}
-                                            </span>
-                                            <span className="text-gray-400 shrink-0">@ {app.job.company}</span>
+                                    <li key={app.id} className="flex items-center justify-between gap-4 py-2 border-b border-[#111111] last:border-0">
+                                        <div className="flex items-center gap-3 min-w-0">
+                                            <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${meta.dot}`} />
+                                            <div className="min-w-0">
+                                                <p className="text-white text-sm font-medium truncate">{app.job.title}</p>
+                                                <p className="text-zinc-500 text-xs">{app.job.company}</p>
+                                            </div>
                                         </div>
-                                        <div className="flex items-center gap-2 shrink-0">
-                                            <span className={`font-medium ${meta.color}`}>{meta.label}</span>
-                                            <span className="text-gray-400">
+                                        <div className="text-right shrink-0">
+                                            <p className={`text-xs font-medium ${meta.color}`}>{meta.label}</p>
+                                            <p className="text-zinc-600 text-xs mt-0.5">
                                                 {formatDistanceToNow(new Date(app.updatedAt), { addSuffix: true })}
-                                            </span>
+                                            </p>
                                         </div>
                                     </li>
                                 );
@@ -94,41 +100,36 @@ export default async function DashboardPage() {
                     )}
                 </div>
 
-                {/* Quick Actions + Source Breakdown */}
-                <div className="space-y-6">
+                {/* Right column */}
+                <div className="lg:col-span-2 space-y-4">
+
+                    {/* Quick Actions */}
                     <div className="card">
-                        <h2 className="text-xl font-semibold mb-4 text-gray-900 dark:text-white">Quick Actions</h2>
-                        <div className="grid grid-cols-2 gap-4">
-                            <Link href="/resumes" className="p-4 border border-gray-200 dark:border-gray-700 rounded-lg hover:border-primary-500 transition-colors group">
-                                <div className="text-2xl mb-2">📄</div>
-                                <div className="font-medium group-hover:text-primary-600">Upload Resume</div>
-                            </Link>
-                            <Link href="/autopilot" className="p-4 border border-gray-200 dark:border-gray-700 rounded-lg hover:border-primary-500 transition-colors group">
-                                <div className="text-2xl mb-2">🤖</div>
-                                <div className="font-medium group-hover:text-primary-600">Configure Bot</div>
-                            </Link>
+                        <h2 className="text-sm font-medium text-zinc-400 uppercase tracking-widest mb-4">Quick Actions</h2>
+                        <div className="grid grid-cols-2 gap-2">
+                            <QuickAction href="/resumes" label="Upload Resume" icon="📄" />
+                            <QuickAction href="/autopilot" label="Configure Bot" icon="🤖" />
+                            <QuickAction href="/applications" label="Applications" icon="📋" />
                             <ScraperButton />
                         </div>
                     </div>
 
-                    {/* Jobs by Source */}
+                    {/* Jobs by source */}
                     {jobsBySource.length > 0 && (
                         <div className="card">
-                            <h2 className="text-xl font-semibold mb-4 text-gray-900 dark:text-white">Jobs by Source</h2>
-                            <ul className="space-y-2">
+                            <h2 className="text-sm font-medium text-zinc-400 uppercase tracking-widest mb-4">Jobs by Source</h2>
+                            <ul className="space-y-2.5">
                                 {jobsBySource.map(row => (
                                     <li key={row.source} className="flex items-center justify-between text-sm">
-                                        <span className="text-gray-700 dark:text-gray-300">
-                                            {SOURCE_LABELS[row.source] ?? row.source}
-                                        </span>
-                                        <span className="font-mono font-semibold text-gray-900 dark:text-white tabular-nums">
+                                        <span className="text-zinc-400">{SOURCE_LABELS[row.source] ?? row.source}</span>
+                                        <span className="font-mono text-white text-xs tabular-nums">
                                             {row._count.id.toLocaleString()}
                                         </span>
                                     </li>
                                 ))}
-                                <li className="flex items-center justify-between text-sm pt-2 border-t border-gray-100 dark:border-gray-800">
-                                    <span className="font-medium text-gray-700 dark:text-gray-300">Total</span>
-                                    <span className="font-mono font-bold text-gray-900 dark:text-white tabular-nums">
+                                <li className="flex items-center justify-between text-sm pt-2.5 border-t border-[#1a1a1a]">
+                                    <span className="text-zinc-300 font-medium">Total</span>
+                                    <span className="font-mono text-[#e4a820] font-semibold text-xs tabular-nums">
                                         {jobsBySource.reduce((sum, r) => sum + r._count.id, 0).toLocaleString()}
                                     </span>
                                 </li>
@@ -141,16 +142,34 @@ export default async function DashboardPage() {
     );
 }
 
-function StatsCard({ label, value, icon, highlight = false }: { label: string; value: number; icon: string; highlight?: boolean }) {
+function StatCard({ label, value, highlight = false, accent = false }: {
+    label: string; value: number; highlight?: boolean; accent?: boolean;
+}) {
     return (
-        <div className={`card ${highlight ? 'ring-2 ring-primary-500' : ''}`}>
-            <div className="flex justify-between items-start">
-                <div>
-                    <p className="text-sm font-medium text-gray-500 dark:text-gray-400">{label}</p>
-                    <p className="text-3xl font-bold text-gray-900 dark:text-white mt-2">{value.toLocaleString()}</p>
-                </div>
-                <div className="text-2xl bg-gray-100 dark:bg-gray-800 p-2 rounded-lg">{icon}</div>
-            </div>
+        <div className={`rounded-xl border p-5 transition-colors ${
+            highlight ? 'border-[#e4a820]/30 bg-[#e4a820]/5' :
+            'border-[#1a1a1a] bg-[#0f0f0f]'
+        }`}>
+            <p className="text-xs text-zinc-500 font-medium mb-2">{label}</p>
+            <p className={`text-3xl font-bold tracking-tight ${
+                accent ? 'text-[#e4a820]' :
+                highlight ? 'text-[#e4a820]' :
+                'text-white'
+            }`}>
+                {value.toLocaleString()}
+            </p>
         </div>
+    );
+}
+
+function QuickAction({ href, label, icon }: { href: string; label: string; icon: string }) {
+    return (
+        <Link
+            href={href}
+            className="flex flex-col gap-2 p-3 rounded-lg border border-[#1a1a1a] bg-[#0a0a0a] hover:border-[#2a2a2a] hover:bg-[#111111] transition-all duration-150 group"
+        >
+            <span className="text-xl">{icon}</span>
+            <span className="text-xs font-medium text-zinc-400 group-hover:text-white transition-colors">{label}</span>
+        </Link>
     );
 }
