@@ -178,9 +178,21 @@ export function scoreJob(job: Job, profile: UserProfile | null): ScoredJob {
 }
 
 export function scoreAndSortJobs(jobs: Job[], profile: UserProfile | null): ScoredJob[] {
+    const now = Date.now();
+    const DECAY_DAYS = 28;
+
     return jobs
         .map(job => scoreJob(job, profile))
-        .sort((a, b) => b.relevanceScore - a.relevanceScore);
+        .sort((a, b) => {
+            // Blend relevance (70%) with recency (30%) so fresh jobs surface
+            const ageA = Math.max(0, (now - new Date(a.dateFound).getTime()) / (1000 * 60 * 60 * 24));
+            const ageB = Math.max(0, (now - new Date(b.dateFound).getTime()) / (1000 * 60 * 60 * 24));
+            const recencyA = Math.max(0, 1 - ageA / DECAY_DAYS) * 100;
+            const recencyB = Math.max(0, 1 - ageB / DECAY_DAYS) * 100;
+            const blendedA = 0.7 * a.relevanceScore + 0.3 * recencyA;
+            const blendedB = 0.7 * b.relevanceScore + 0.3 * recencyB;
+            return blendedB - blendedA;
+        });
 }
 
 export function matchLabel(score: number): { label: string; color: string } {
