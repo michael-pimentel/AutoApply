@@ -2,7 +2,6 @@ import { db } from '@/lib/db/db';
 import { getSession } from '@/lib/auth/session';
 import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
-import { seedDemoJob } from '@/lib/db/seed-demo';
 
 export default async function ProfilePage() {
     const session = await getSession();
@@ -54,68 +53,13 @@ export default async function ProfilePage() {
         revalidatePath('/profile');
     }
 
-    async function seedFakeProfile() {
-        'use server';
-        const session = await getSession();
-        if (!session) return;
-
-        const fakeData = {
-            firstName: 'Alex',
-            lastName: 'Startup',
-            email: 'alex.dev@example.com',
-            phone: '+1 (555) 012-3456',
-            linkedin: 'linkedin.com/in/alexstartup',
-            portfolio: 'alexstartup.dev',
-            github: 'github.com/alexstartup',
-            location: 'San Francisco, CA',
-            university: 'University of California, Berkeley',
-            major: 'Computer Science',
-            graduationMonth: 'May',
-            graduationYear: '2027',
-            gpa: '3.8',
-            workAuthorization: 'US Citizen',
-            requireSponsorship: 'No',
-            applicationData: JSON.stringify({
-                primaryRole: 'Software Engineer Intern',
-                topSkills: 'React, TypeScript, Node.js, Python, PostgreSQL',
-                experienceSummary: '2 years of experience building web apps. Strong background in full-stack development with React and Node.js.',
-            }),
-        };
-
-        // @ts-ignore
-        await db.userProfile.upsert({
-            // @ts-ignore
-            where: { userId: session.userId },
-            // @ts-ignore
-            create: { ...fakeData, userId: session.userId },
-            // @ts-ignore
-            update: fakeData,
-        });
-
-        revalidatePath('/profile');
-    }
-
     const appData = profile?.applicationData ? JSON.parse(profile.applicationData) : {};
 
     return (
         <div className="max-w-2xl mx-auto space-y-8 pb-10">
-            <div className="flex justify-between items-center text-left">
-                <div>
-                    <h1 className="text-3xl font-bold">Professional Profile</h1>
-                    <p className="text-zinc-500 mt-1 text-sm">These details auto-fill your job applications.</p>
-                </div>
-                <div className="flex gap-4">
-                    <form action={seedDemoJob}>
-                        <button type="submit" className="text-sm text-green-500 hover:text-green-400 font-medium whitespace-nowrap transition-colors">
-                            Seed Demo Job
-                        </button>
-                    </form>
-                    <form action={seedFakeProfile}>
-                        <button type="submit" className="text-sm text-[#e4a820] hover:text-[#f0b830] font-medium whitespace-nowrap transition-colors">
-                            Seed Fake Profile
-                        </button>
-                    </form>
-                </div>
+            <div className="text-left">
+                <h1 className="text-3xl font-bold">Professional Profile</h1>
+                <p className="text-zinc-500 mt-1 text-sm">These details auto-fill your job applications.</p>
             </div>
 
             <form action={updateProfile} className="space-y-6">
