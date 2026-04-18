@@ -63,38 +63,51 @@ export default function JobReviewInterface({ hasResume }: JobReviewInterfaceProp
         setCurrentIndex(0);
     };
 
+    // Compute a preference boost (0–100) for a job based on active prefs.
+    // Matching jobs float to the top; non-matching jobs still appear after.
+    const preferenceBoost = useCallback((job: Job): number => {
+        let score = 0;
+        const hasPrefs = workplaceFilter !== 'all' || selectedTags.size > 0 || distanceLevel < 3;
+        if (!hasPrefs) return 0;
+
+        if (workplaceFilter !== 'all') {
+            score += job.workplaceType === workplaceFilter ? 40 : 0;
+        }
+
+        if (selectedTags.size > 0) {
+            const matches = (job.tags ?? []).filter(t => selectedTags.has(t)).length;
+            score += Math.min(40, matches * 20);
+        }
+
+        if (distanceLevel < 3) {
+            const tierIdx = LOCATION_TIER_ORDER.indexOf(job.locationTier ?? 'national');
+            score += tierIdx !== -1 && tierIdx <= distanceLevel ? 20 : 0;
+        }
+
+        return score;
+    }, [workplaceFilter, selectedTags, distanceLevel]);
+
     const jobs = useMemo(() => {
         let result = allJobs;
 
-        // Best-match filter
+        // Best-match hard filter — only hides truly low-relevance jobs
         if (filterMode === 'top') {
             const filtered = result.filter(j => (j.relevanceScore ?? 50) >= MIN_SCORE_FOR_TOP);
             if (filtered.length > 0) result = filtered;
         }
 
-        // Workplace type filter
-        if (workplaceFilter !== 'all') {
-            result = result.filter(j => j.workplaceType === workplaceFilter);
-        }
-
-        // Category tag filter
-        if (selectedTags.size > 0) {
-            result = result.filter(j =>
-                (j.tags ?? []).some(t => selectedTags.has(t))
-            );
-        }
-
-        // Distance filter
-        if (distanceLevel < 3) {
-            const allowedTiers = LOCATION_TIER_ORDER.slice(0, distanceLevel + 1);
-            // Remote jobs always pass through regardless of distance slider
-            result = result.filter(j =>
-                j.locationTier === 'remote' || allowedTiers.includes(j.locationTier ?? 'national')
-            );
+        // Soft re-rank: preference-matching jobs rise to the top, nothing is hidden
+        const hasPrefs = workplaceFilter !== 'all' || selectedTags.size > 0 || distanceLevel < 3;
+        if (hasPrefs) {
+            result = [...result].sort((a, b) => {
+                const diff = preferenceBoost(b) - preferenceBoost(a);
+                if (diff !== 0) return diff;
+                return (b.relevanceScore ?? 0) - (a.relevanceScore ?? 0);
+            });
         }
 
         return result;
-    }, [allJobs, filterMode, workplaceFilter, selectedTags, distanceLevel]);
+    }, [allJobs, filterMode, workplaceFilter, selectedTags, distanceLevel, preferenceBoost]);
 
     const showToast = (message: string, type: 'success' | 'warning') => {
         setToast({ message, type });
@@ -189,7 +202,6 @@ export default function JobReviewInterface({ hasResume }: JobReviewInterfaceProp
                 )}
                 {activeFilterCount > 0 && (
                     <p className="text-sm text-gray-400 mt-1">
-                        {activeFilterCount} filter{activeFilterCount !== 1 ? 's' : ''} active.{' '}
                         <button
                             onClick={() => {
                                 setWorkplaceFilter('all');
@@ -199,8 +211,9 @@ export default function JobReviewInterface({ hasResume }: JobReviewInterfaceProp
                             }}
                             className="text-primary-600 dark:text-primary-400 underline hover:no-underline"
                         >
-                            Clear filters
+                            Reset preferences
                         </button>
+                        {' '}to reload without sorting.
                     </p>
                 )}
                 <div className="mt-6 flex gap-3 justify-center">
@@ -256,7 +269,7 @@ export default function JobReviewInterface({ hasResume }: JobReviewInterfaceProp
                         <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                             <path strokeLinecap="round" strokeLinejoin="round" d="M3 4h18M7 12h10M11 20h2" />
                         </svg>
-                        Filters
+                        Preferences
                         {activeFilterCount > 0 && (
                             <span className="ml-0.5 bg-primary-600 text-white rounded-full w-4 h-4 flex items-center justify-center text-[10px] font-bold">
                                 {activeFilterCount}
@@ -307,7 +320,7 @@ export default function JobReviewInterface({ hasResume }: JobReviewInterfaceProp
                         <div className="bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl p-4 flex flex-col gap-4">
                             {/* Work type */}
                             <div>
-                                <p className="text-[10px] font-semibold text-gray-400 uppercase tracking-wider mb-2">Work Type</p>
+                                <p className="text-[10px] font-semibold text-gray-400 uppercase tracking-wider mb-2">Prefer Work Type</p>
                                 <div className="flex gap-2 flex-wrap">
                                     {(['all', 'Remote', 'Hybrid', 'OnSite'] as WorkplaceFilter[]).map(opt => (
                                         <button
@@ -345,7 +358,7 @@ export default function JobReviewInterface({ hasResume }: JobReviewInterfaceProp
                                 <div className="flex justify-between text-[9px] text-gray-400 mt-1">
                                     {DISTANCE_LABELS.map(l => <span key={l}>{l}</span>)}
                                 </div>
-                                <p className="text-[10px] text-gray-400 mt-1">Remote jobs always shown regardless of slider.</p>
+                                <p className="text-[10px] text-gray-400 mt-1">Matching jobs sort first — all jobs still shown.</p>
                             </div>
 
                             {/* Job category tags */}
@@ -377,7 +390,7 @@ export default function JobReviewInterface({ hasResume }: JobReviewInterfaceProp
                                     ))}
                                 </div>
                                 {selectedTags.size > 0 && (
-                                    <p className="text-[10px] text-gray-400 mt-1.5">Showing jobs matching any selected category.</p>
+                                    <p className="text-[10px] text-gray-400 mt-1.5">Matching jobs sort first — all jobs still shown.</p>
                                 )}
                             </div>
                         </div>

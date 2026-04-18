@@ -50,16 +50,11 @@ export async function GET(request: NextRequest) {
         const fetchLimit = Math.min(limit * 3, 150);
         const skip = (page - 1) * limit;
 
-        // Optional filters (comma-separated values)
-        const workplaceTypeFilter = searchParams.get('workplaceType')?.split(',').filter(Boolean) ?? [];
-        const tagsFilter = searchParams.get('tags')?.split(',').filter(Boolean) ?? [];
-
         const [jobs, profile] = await Promise.all([
             db.job.findMany({
                 where: {
                     isActive: true,
                     jobReviews: { none: { userId: session.userId } },
-                    ...(workplaceTypeFilter.length > 0 ? { workplaceType: { in: workplaceTypeFilter } } : {}),
                 },
                 orderBy: { dateFound: 'desc' },
                 take: fetchLimit,
@@ -74,24 +69,11 @@ export async function GET(request: NextRequest) {
             .map(j => j.id);
         backgroundEnrich(toEnrich);
 
-        // Score and sort by relevance
-        const scored = scoreAndSortJobs(jobs, profile);
-
-        // Apply tag filter client-side (tags are stored as JSON, easier to filter here)
-        const tagFiltered = tagsFilter.length === 0 ? scored : scored.filter(j => {
-            if (!j.tags) return false;
-            try {
-                const jobTags: string[] = JSON.parse(j.tags);
-                return tagsFilter.some(t => jobTags.includes(t));
-            } catch {
-                return false;
-            }
-        });
-
         const userLocation = profile?.location ?? null;
 
-        // Attach workplaceType, parsed tags array, and locationTier to each job
-        const result = tagFiltered.slice(0, limit).map(j => ({
+        // Score, sort by relevance+recency, then attach derived fields
+        const scored = scoreAndSortJobs(jobs, profile);
+        const result = scored.slice(0, limit).map(j => ({
             ...j,
             tags: j.tags ? (() => { try { return JSON.parse(j.tags!); } catch { return []; } })() : [],
             locationTier: getLocationTier(j.location, userLocation),
