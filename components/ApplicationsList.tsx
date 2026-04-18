@@ -174,6 +174,18 @@ export default function ApplicationsList({ initialApplications }: ApplicationsLi
         }
     }
 
+    async function handleDelete(id: string) {
+        setPendingId(id);
+        try {
+            const res = await fetch(`/api/applications/${id}/delete`, { method: 'DELETE' });
+            if (res.ok) {
+                setApplications(prev => prev.filter(a => a.id !== id));
+            }
+        } finally {
+            setPendingId(null);
+        }
+    }
+
     return (
         <div className="space-y-10">
 
@@ -276,25 +288,33 @@ export default function ApplicationsList({ initialApplications }: ApplicationsLi
                 )}
             </section>
 
-            {/* Rejected / Failed */}
+            {/* Not Working */}
             {rejected.length > 0 && (
                 <section>
                     <div className="flex items-center gap-3 mb-5">
-                        <h2 className="text-sm font-medium text-zinc-600 uppercase tracking-widest">Rejected</h2>
+                        <h2 className="text-sm font-medium text-zinc-600 uppercase tracking-widest">Not Working</h2>
                         <span className="text-xs font-mono text-zinc-600 bg-[#111] border border-[#1a1a1a] px-2 py-0.5 rounded-full">
                             {rejected.length}
                         </span>
                     </div>
-                    <div className="card divide-y divide-[#111111] p-0 overflow-hidden opacity-50">
+                    <div className="card divide-y divide-[#111111] p-0 overflow-hidden">
                         {rejected.map(app => (
-                            <div key={app.id} className="px-5 py-4 flex justify-between items-center">
-                                <div>
-                                    <h3 className="font-medium text-zinc-400 text-sm">{app.job.title}</h3>
+                            <div key={app.id} className="px-5 py-4 flex justify-between items-center gap-4 opacity-50 hover:opacity-75 transition-opacity">
+                                <div className="min-w-0">
+                                    <h3 className="font-medium text-zinc-400 text-sm truncate">{app.job.title}</h3>
                                     <p className="text-xs text-zinc-600">{app.job.company}</p>
                                 </div>
-                                <span className="text-xs text-zinc-600 ml-4 shrink-0">
-                                    {app.status === 'FAILED' ? 'Failed' : 'Deleted'}
-                                </span>
+                                <div className="flex items-center gap-3 shrink-0">
+                                    <span className="text-xs text-zinc-600">Not working</span>
+                                    <button
+                                        onClick={() => handleDelete(app.id)}
+                                        disabled={pendingId === app.id}
+                                        className="text-xs text-zinc-700 hover:text-red-400 transition-colors disabled:opacity-40"
+                                        title="Remove"
+                                    >
+                                        {pendingId === app.id ? '...' : 'Remove'}
+                                    </button>
+                                </div>
                             </div>
                         ))}
                     </div>
