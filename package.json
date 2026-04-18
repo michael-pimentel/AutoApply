@@ -27,7 +27,7 @@
     "node-cron": "^3.0.3",
     "ollama": "^0.5.11",
     "openai": "^4.77.3",
-    "pdf-parse": "^2.4.5",
+    "pdf-parse": "^1.1.1",
     "puppeteer": "^23.11.1",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
