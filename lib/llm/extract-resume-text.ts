@@ -1,6 +1,15 @@
 // Extract plain text from a base64-encoded PDF or DOCX resume
 // pdf-parse v2 API: new PDFParse({ data: buffer }).getText() → { text: string }
 
+// pdf-parse → pdfjs-dist references browser globals that don't exist in Node/Vercel
+if (typeof globalThis.DOMMatrix === 'undefined') {
+    // @ts-expect-error — minimal stub so pdfjs-dist doesn't throw at import time
+    globalThis.DOMMatrix = class DOMMatrix {
+        constructor() {}
+        static fromMatrix() { return new DOMMatrix(); }
+    };
+}
+
 export async function extractResumeText(base64Content: string, filename: string): Promise<string> {
     const buffer = Buffer.from(base64Content, 'base64');
     const lower = filename.toLowerCase();
