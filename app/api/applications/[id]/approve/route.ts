@@ -27,7 +27,9 @@ export async function POST(
             data: { status: 'SUBMITTED', submittedAt: new Date() },
         });
 
-        const job = await db.job.findUnique({ where: { id: application.jobId } });
+        const job = application.jobId
+            ? await db.job.findUnique({ where: { id: application.jobId } })
+            : null;
 
         return NextResponse.json({ success: true, applyUrl: job?.applyUrl ?? null });
     } catch (error) {

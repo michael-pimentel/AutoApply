@@ -2,7 +2,6 @@ import Link from 'next/link';
 import { db } from '@/lib/db/db';
 import { getSession } from '@/lib/auth/session';
 import { formatDistanceToNow } from 'date-fns';
-import ScraperButton from '@/components/ScraperButton';
 
 const STATUS_META: Record<string, { label: string; color: string; dot: string }> = {
     SUBMITTED:        { label: 'Submitted',        color: 'text-green-400',  dot: 'bg-green-400'  },
@@ -12,31 +11,31 @@ const STATUS_META: Record<string, { label: string; color: string; dot: string }>
     FAILED:           { label: 'Failed',            color: 'text-red-400',    dot: 'bg-red-400'    },
 };
 
-const SOURCE_LABELS: Record<string, string> = {
-    simplify:          'SimplifyJobs',
-    greenhouse:        'Greenhouse',
-    lever:             'Lever',
-    ashby:             'Ashby',
-    'company-website': 'Company Site',
+const ATS_LABELS: Record<string, string> = {
+    GREENHOUSE:       'Greenhouse',
+    LEVER:            'Lever',
+    ASHBY:            'Ashby',
+    SMARTRECRUITERS:  'SmartRecruiters',
+    RECRUITEE:        'Recruitee',
 };
 
 export default async function DashboardPage() {
     const session = await getSession();
 
-    const [jobsFound, jobsReviewed, applicationsPending, applicationsSubmitted, recentApplications, jobsBySource] =
+    const [jobsFound, jobsReviewed, applicationsPending, applicationsSubmitted, recentApplications, companiesByAts] =
         await Promise.all([
             db.job.count(),
-            db.jobReview.count({ where: { userId: session?.userId } }),
+            db.jobReview.count({ where: { status: { not: 'NEW' } } }),
             db.application.count({ where: { userId: session?.userId, status: 'PENDING_APPROVAL' } }),
             db.application.count({ where: { userId: session?.userId, status: 'SUBMITTED' } }),
             db.application.findMany({
                 where: { userId: session?.userId },
-                include: { job: { select: { title: true, company: true } } },
+                include: { job: { select: { title: true, company: { select: { name: true } } } } },
                 orderBy: { updatedAt: 'desc' },
                 take: 8,
             }),
-            db.job.groupBy({
-                by: ['source'],
+            db.company.groupBy({
+                by: ['ats'],
                 _count: { id: true },
                 orderBy: { _count: { id: 'desc' } },
             }),
@@ -51,9 +50,6 @@ export default async function DashboardPage() {
                     <h1 className="text-2xl font-semibold text-white tracking-tight">Dashboard</h1>
                     <p className="text-zinc-500 text-sm mt-1">Your application overview at a glance</p>
                 </div>
-                <Link href="/jobs" className="btn-primary">
-                    Review Jobs
-                </Link>
             </div>
 
             {/* Stats row */}
@@ -72,7 +68,6 @@ export default async function DashboardPage() {
                     {recentApplications.length === 0 ? (
                         <div className="text-center py-10">
                             <p className="text-zinc-600 text-sm">No activity yet.</p>
-                            <p className="text-zinc-700 text-xs mt-1">Scrape some jobs to get started.</p>
                         </div>
                     ) : (
                         <ul className="space-y-3">
@@ -83,8 +78,8 @@ export default async function DashboardPage() {
                                         <div className="flex items-center gap-3 min-w-0">
                                             <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${meta.dot}`} />
                                             <div className="min-w-0">
-                                                <p className="text-white text-sm font-medium truncate">{app.job.title}</p>
-                                                <p className="text-zinc-500 text-xs">{app.job.company}</p>
+                                                <p className="text-white text-sm font-medium truncate">{app.job?.title ?? '(job data unavailable)'}</p>
+                                                <p className="text-zinc-500 text-xs">{app.job?.company?.name ?? '—'}</p>
                                             </div>
                                         </div>
                                         <div className="text-right shrink-0">
@@ -108,20 +103,18 @@ export default async function DashboardPage() {
                         <h2 className="text-sm font-medium text-zinc-400 uppercase tracking-widest mb-4">Quick Actions</h2>
                         <div className="grid grid-cols-2 gap-2">
                             <QuickAction href="/resumes" label="Upload Resume" />
-                            <QuickAction href="/autopilot" label="Configure Bot" />
                             <QuickAction href="/applications" label="Applications" />
-                            <ScraperButton />
                         </div>
                     </div>
 
-                    {/* Jobs by source */}
-                    {jobsBySource.length > 0 && (
+                    {/* Companies by ATS */}
+                    {companiesByAts.length > 0 && (
                         <div className="card">
-                            <h2 className="text-sm font-medium text-zinc-400 uppercase tracking-widest mb-4">Jobs by Source</h2>
+                            <h2 className="text-sm font-medium text-zinc-400 uppercase tracking-widest mb-4">Companies by ATS</h2>
                             <ul className="space-y-2.5">
-                                {jobsBySource.map(row => (
-                                    <li key={row.source} className="flex items-center justify-between text-sm">
-                                        <span className="text-zinc-400">{SOURCE_LABELS[row.source] ?? row.source}</span>
+                                {companiesByAts.map(row => (
+                                    <li key={row.ats} className="flex items-center justify-between text-sm">
+                                        <span className="text-zinc-400">{ATS_LABELS[row.ats] ?? row.ats}</span>
                                         <span className="font-mono text-white text-xs tabular-nums">
                                             {row._count.id.toLocaleString()}
                                         </span>
@@ -130,7 +123,7 @@ export default async function DashboardPage() {
                                 <li className="flex items-center justify-between text-sm pt-2.5 border-t border-[#1a1a1a]">
                                     <span className="text-zinc-300 font-medium">Total</span>
                                     <span className="font-mono text-[#e4a820] font-semibold text-xs tabular-nums">
-                                        {jobsBySource.reduce((sum, r) => sum + r._count.id, 0).toLocaleString()}
+                                        {companiesByAts.reduce((sum, r) => sum + r._count.id, 0).toLocaleString()}
                                     </span>
                                 </li>
                             </ul>

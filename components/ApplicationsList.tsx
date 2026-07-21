@@ -8,7 +8,7 @@ interface Job {
     id: string;
     title: string;
     company: string;
-    location: string;
+    location: string | null;
     applyUrl: string;
 }
 
@@ -17,7 +17,7 @@ interface Application {
     status: string;
     submittedAt: string | null;
     createdAt: string;
-    job: Job;
+    job: Job | null;
 }
 
 interface ApplicationsListProps {
@@ -194,19 +194,21 @@ export default function ApplicationsList({ initialApplications }: ApplicationsLi
                             <div key={app.id} className="card border-l-2 border-l-[#e4a820]">
                                 <div className="flex justify-between items-start gap-4">
                                     <div className="min-w-0">
-                                        <h3 className="text-base font-semibold text-white truncate">{app.job.title}</h3>
-                                        <p className="text-zinc-400 text-sm">{app.job.company}</p>
-                                        {app.job.location && (
+                                        <h3 className="text-base font-semibold text-white truncate">{app.job?.title ?? '(job data unavailable)'}</h3>
+                                        <p className="text-zinc-400 text-sm">{app.job?.company ?? '—'}</p>
+                                        {app.job?.location && (
                                             <p className="text-zinc-600 text-xs mt-0.5">{app.job.location}</p>
                                         )}
                                         <div className="mt-2 flex items-center gap-4">
                                             <span className="text-xs text-zinc-500">
                                                 {app.status === 'DRAFT' ? 'Resume tailored — ready to review' : 'Ready to submit'}
                                             </span>
-                                            <a href={app.job.applyUrl} target="_blank" rel="noopener noreferrer"
-                                                className="text-xs text-[#e4a820] hover:text-[#f0b830] transition-colors">
-                                                View posting →
-                                            </a>
+                                            {app.job && (
+                                                <a href={app.job.applyUrl} target="_blank" rel="noopener noreferrer"
+                                                    className="text-xs text-[#e4a820] hover:text-[#f0b830] transition-colors">
+                                                    View posting →
+                                                </a>
+                                            )}
                                         </div>
                                     </div>
                                     <div className="flex gap-2 shrink-0">
@@ -251,12 +253,14 @@ export default function ApplicationsList({ initialApplications }: ApplicationsLi
                             <div key={app.id} className="card">
                                 <div className="flex justify-between items-start gap-4">
                                     <div className="min-w-0">
-                                        <h3 className="font-medium text-white text-sm">{app.job.title}</h3>
-                                        <p className="text-zinc-500 text-xs mt-0.5">{app.job.company}</p>
-                                        <a href={app.job.applyUrl} target="_blank" rel="noopener noreferrer"
-                                            className="text-xs text-[#e4a820] hover:text-[#f0b830] transition-colors mt-1 inline-block">
-                                            View posting →
-                                        </a>
+                                        <h3 className="font-medium text-white text-sm">{app.job?.title ?? '(job data unavailable)'}</h3>
+                                        <p className="text-zinc-500 text-xs mt-0.5">{app.job?.company ?? '—'}</p>
+                                        {app.job && (
+                                            <a href={app.job.applyUrl} target="_blank" rel="noopener noreferrer"
+                                                className="text-xs text-[#e4a820] hover:text-[#f0b830] transition-colors mt-1 inline-block">
+                                                View posting →
+                                            </a>
+                                        )}
                                     </div>
                                     <div className="text-right shrink-0">
                                         <span className="text-xs font-medium text-green-400">Submitted</span>
@@ -289,8 +293,8 @@ export default function ApplicationsList({ initialApplications }: ApplicationsLi
                         {rejected.map(app => (
                             <div key={app.id} className="px-5 py-4 flex justify-between items-center">
                                 <div>
-                                    <h3 className="font-medium text-zinc-400 text-sm">{app.job.title}</h3>
-                                    <p className="text-xs text-zinc-600">{app.job.company}</p>
+                                    <h3 className="font-medium text-zinc-400 text-sm">{app.job?.title ?? '(job data unavailable)'}</h3>
+                                    <p className="text-xs text-zinc-600">{app.job?.company ?? '—'}</p>
                                 </div>
                                 <span className="text-xs text-zinc-600 ml-4 shrink-0">
                                     {app.status === 'FAILED' ? 'Failed' : 'Deleted'}

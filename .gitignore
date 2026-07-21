@@ -35,7 +35,6 @@ next-env.d.ts
 # Database
 *.db
 *.db-journal
-prisma/migrations/
 
 # OS
 .DS_Store

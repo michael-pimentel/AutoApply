@@ -7,7 +7,7 @@ export default async function ApplicationsPage() {
 
     const applications = await db.application.findMany({
         where: { userId: session?.userId },
-        include: { job: true },
+        include: { job: { include: { company: true } } },
         orderBy: { createdAt: 'desc' },
     });
 
@@ -17,13 +17,13 @@ export default async function ApplicationsPage() {
         status: a.status,
         submittedAt: a.submittedAt ? a.submittedAt.toISOString() : null,
         createdAt: a.createdAt.toISOString(),
-        job: {
+        job: a.job ? {
             id: a.job.id,
             title: a.job.title,
-            company: a.job.company,
+            company: a.job.company.name,
             location: a.job.location,
             applyUrl: a.job.applyUrl,
-        },
+        } : null,
     }));
 
     return (

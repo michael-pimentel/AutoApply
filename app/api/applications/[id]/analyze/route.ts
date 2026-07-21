@@ -14,11 +14,15 @@ export async function POST(
 
         const application = await db.application.findUnique({
             where: { id },
-            include: { job: true },
+            include: { job: { include: { company: true } } },
         });
 
         if (!application || application.userId !== session.userId) {
             return NextResponse.json({ error: 'Not found' }, { status: 404 });
+        }
+
+        if (!application.job) {
+            return NextResponse.json({ error: 'This application has no associated job to analyze' }, { status: 400 });
         }
 
         const resume = await db.resume.findFirst({
@@ -38,8 +42,8 @@ export async function POST(
         const analysis = await analyzeResumeForJob(
             resumeText,
             application.job.title,
-            application.job.company,
-            application.job.description
+            application.job.company.name,
+            application.job.descriptionText ?? application.job.descriptionHtml ?? ''
         );
 
         return NextResponse.json(analysis);

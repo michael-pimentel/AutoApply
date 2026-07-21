@@ -10,25 +10,33 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+enum AtsProvider {
+  GREENHOUSE
+  LEVER
+  ASHBY
+  SMARTRECRUITERS
+  RECRUITEE
+}
+
+enum JobReviewStatus {
+  NEW
+  SHORTLIST
+  SKIP
+  APPLIED
+}
+
 model User {
   id        String   @id @default(cuid())
   email     String   @unique
   passwordHash String
   createdAt DateTime @default(now())
-  
-  // Autopilot settings
-  autopilotEnabled      Boolean @default(false)
-  dailySubmissionLimit  Int     @default(10)
-  fitScoreThreshold     Int     @default(70)
-  
+
   // Relations
   resumes           Resume[]
-  jobReviews        JobReview[]
-  tailoredResumes   TailoredResume[]
   applications      Application[]
-  autopilotLogs     AutopilotLog[]
   companyBlacklist  CompanyBlacklist[]
   userProfile       UserProfile?
+  filterPrefs       UserFilterPrefs?
 }
 
 model UserProfile {
@@ -52,7 +60,7 @@ model UserProfile {
   requireSponsorship  String?   // "Yes" or "No"
   applicationData     String?   // JSON string for common application answers
   updatedAt DateTime @updatedAt
-  
+
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
@@ -63,103 +71,100 @@ model Resume {
   content   String   // Base64 encoded file content
   isBase    Boolean  @default(false)
   createdAt DateTime @default(now())
-  
+
   user              User              @relation(fields: [userId], references: [id], onDelete: Cascade)
-  tailoredResumes   TailoredResume[]
-  
+
   @@index([userId])
+}
+
+model Company {
+  id           String      @id @default(cuid())
+  name         String
+  ats          AtsProvider
+  token        String      // board token / slug
+  active       Boolean     @default(true)
+  lastPolledAt DateTime?
+  lastOkAt     DateTime?
+  failCount    Int         @default(0)
+  jobs         Job[]
+
+  @@unique([ats, token])
 }
 
 model Job {
-  id          String   @id @default(cuid())
-  title       String
-  company     String
-  location    String
-  description String
-  applyUrl    String
-  source      String   // e.g., "greenhouse", "lever", "company-website"
-  dateFound   DateTime @default(now())
-  isActive    Boolean  @default(true)
-  requirementsSummary String? // JSON string of extracted requirements (role, skills, etc.)
-  
-  // Relations
-  jobReviews       JobReview[]
-  tailoredResumes  TailoredResume[]
-  applications     Application[]
-  autopilotLogs    AutopilotLog[]
-  
-  @@index([company])
-  @@index([dateFound])
-  @@index([isActive])
+  id             String    @id @default(cuid())
+  companyId      String
+  company        Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  externalId     String    // the ATS's own job id
+  title          String
+  location       String?
+  remote         Boolean   @default(false)
+  descriptionHtml String?  @db.Text
+  descriptionText String?  @db.Text
+  applyUrl       String
+  department     String?
+  salaryMin      Int?
+  salaryMax      Int?
+  salaryCurrency String?
+  postedAt       DateTime?
+  firstSeenAt    DateTime  @default(now())
+  lastSeenAt     DateTime  @updatedAt
+  closedAt       DateTime?
+
+  review         JobReview?
+  applications   Application[]
+
+  @@unique([companyId, externalId])
+  @@index([firstSeenAt])
+  @@index([title])
 }
 
 model JobReview {
-  id         String   @id @default(cuid())
-  userId     String
-  jobId      String
-  decision   String   // "YES" or "NO"
-  reviewedAt DateTime @default(now())
-  
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-  job  Job  @relation(fields: [jobId], references: [id], onDelete: Cascade)
-  
-  @@unique([userId, jobId])
-  @@index([userId])
-  @@index([jobId])
+  id          String          @id @default(cuid())
+  jobId       String          @unique
+  job         Job             @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  status      JobReviewStatus @default(NEW)
+  score       Int?            // 0-100, from LLM stage-2 scoring
+  scoreReason String?
+  notes       String?
+  reviewedAt  DateTime?       // set when the user actually triages it (shortlist/skip/applied); null while just NEW/scored
+
+  @@index([status])
 }
 
-model TailoredResume {
-  id        String   @id @default(cuid())
-  userId    String
-  jobId     String
-  resumeId  String
-  content   String   // Tailored resume content
-  changes   String   // JSON string of changes made
-  fitScore  Int?     // 0-100 score from LLM
-  createdAt DateTime @default(now())
-  
-  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
-  job    Job    @relation(fields: [jobId], references: [id], onDelete: Cascade)
-  resume Resume @relation(fields: [resumeId], references: [id], onDelete: Cascade)
-  
-  @@unique([userId, jobId])
-  @@index([userId])
-  @@index([jobId])
+model UserFilterPrefs {
+  id                       String   @id @default(cuid())
+  userId                   String   @unique
+  user                     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  titleIncludePatterns     String[] @default([])
+  titleExcludePatterns     String[] @default([])
+  locationAllow            String[] @default([])
+  remoteOnly               Boolean  @default(false)
+  maxAgeDays               Int      @default(14)
+  excludeSeniorityPatterns String[] @default([])
+  minSalary                Int?
+
+  createdAt                DateTime @default(now())
+  updatedAt                DateTime @updatedAt
 }
 
 model Application {
   id          String    @id @default(cuid())
   userId      String
-  jobId       String
+  jobId       String?
   status      String    // "DRAFT", "PENDING_APPROVAL", "SUBMITTED", "REJECTED", "FAILED"
   submittedAt DateTime?
   errorMessage String?
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
-  
+
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-  job  Job  @relation(fields: [jobId], references: [id], onDelete: Cascade)
-  
+  job  Job? @relation(fields: [jobId], references: [id], onDelete: SetNull)
+
   @@unique([userId, jobId])
   @@index([userId])
   @@index([status])
-}
-
-model AutopilotLog {
-  id           String   @id @default(cuid())
-  userId       String
-  action       String   // "SCRAPE", "SCORE", "TAILOR", "SUBMIT", "ERROR"
-  jobId        String?
-  status       String   // "SUCCESS", "FAILED", "SKIPPED"
-  errorMessage String?
-  metadata     String?  // JSON string for additional data
-  timestamp    DateTime @default(now())
-  
-  user User  @relation(fields: [userId], references: [id], onDelete: Cascade)
-  job  Job?  @relation(fields: [jobId], references: [id], onDelete: SetNull)
-  
-  @@index([userId])
-  @@index([timestamp])
 }
 
 model CompanyBlacklist {
@@ -168,9 +173,9 @@ model CompanyBlacklist {
   companyName String
   reason      String?
   createdAt   DateTime @default(now())
-  
+
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-  
+
   @@unique([userId, companyName])
   @@index([userId])
 }
