@@ -29,10 +29,8 @@ export default async function AuthenticatedLayout({
                             </Link>
                             <div className="hidden md:flex items-center gap-1">
                                 <NavLink href="/dashboard">Dashboard</NavLink>
-                                <NavLink href="/jobs">Jobs</NavLink>
                                 <NavLink href="/resumes">Resumes</NavLink>
                                 <NavLink href="/applications">Applications</NavLink>
-                                <NavLink href="/autopilot">Autopilot</NavLink>
                                 <NavLink href="/profile">Profile</NavLink>
                             </div>
                         </div>
@@ -48,10 +46,8 @@ export default async function AuthenticatedLayout({
                 <div className="md:hidden border-t border-[#111111] overflow-x-auto">
                     <div className="flex gap-1 px-4 py-2">
                         <MobileNavLink href="/dashboard">Dashboard</MobileNavLink>
-                        <MobileNavLink href="/jobs">Jobs</MobileNavLink>
                         <MobileNavLink href="/resumes">Resumes</MobileNavLink>
                         <MobileNavLink href="/applications">Apps</MobileNavLink>
-                        <MobileNavLink href="/autopilot">Autopilot</MobileNavLink>
                         <MobileNavLink href="/profile">Profile</MobileNavLink>
                     </div>
                 </div>

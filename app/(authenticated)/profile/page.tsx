@@ -2,7 +2,6 @@ import { db } from '@/lib/db/db';
 import { getSession } from '@/lib/auth/session';
 import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
-import { seedDemoJob } from '@/lib/db/seed-demo';
 
 export default async function ProfilePage() {
     const session = await getSession();
@@ -102,14 +101,9 @@ export default async function ProfilePage() {
             <div className="flex justify-between items-center text-left">
                 <div>
                     <h1 className="text-3xl font-bold">Professional Profile</h1>
-                    <p className="text-zinc-500 mt-1 text-sm">These details auto-fill your job applications.</p>
+                    <p className="text-zinc-500 mt-1 text-sm">Used as context for cover letter generation and job fit scoring.</p>
                 </div>
                 <div className="flex gap-4">
-                    <form action={seedDemoJob}>
-                        <button type="submit" className="text-sm text-green-500 hover:text-green-400 font-medium whitespace-nowrap transition-colors">
-                            Seed Demo Job
-                        </button>
-                    </form>
                     <form action={seedFakeProfile}>
                         <button type="submit" className="text-sm text-[#e4a820] hover:text-[#f0b830] font-medium whitespace-nowrap transition-colors">
                             Seed Fake Profile
