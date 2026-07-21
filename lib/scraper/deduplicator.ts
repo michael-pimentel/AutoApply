@@ -1,11 +1,20 @@
 import { db } from '@/lib/db/db';
 import { ScrapedJob } from './scraper-base';
 
+const TRUSTED_SOURCES = new Set(['greenhouse', 'lever', 'ashby', 'simplify', 'workday']);
+const TRUSTED_DOMAINS = ['greenhouse.io', 'lever.co', 'ashbyhq.com', 'ashby.io', 'myworkdayjobs.com'];
+
 export class Deduplicator {
+    private isTrusted(job: ScrapedJob): boolean {
+        if (job.source && TRUSTED_SOURCES.has(job.source)) return true;
+        return TRUSTED_DOMAINS.some(d => job.applyUrl.includes(d));
+    }
+
     async processJobs(jobs: ScrapedJob[]): Promise<number> {
         let newJobsCount = 0;
 
         for (const job of jobs) {
+            if (!this.isTrusted(job)) continue;
             if (await this.isDuplicate(job)) {
                 await this.updateExistingJob(job);
                 continue;

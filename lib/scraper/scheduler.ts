@@ -3,6 +3,7 @@ import { GreenhouseScraper } from './greenhouse-scraper';
 import { LeverScraper } from './lever-scraper';
 import { AshbyScraper } from './ashby-scraper';
 import { SimplifyScraper } from './simplify-scraper';
+import { WorkdayScraper } from './workday-scraper';
 import { Deduplicator } from './deduplicator';
 
 // ─── Greenhouse boards ────────────────────────────────────────────────────────
@@ -97,7 +98,7 @@ export class JobScheduler {
             }
 
             // 4. Lever boards
-            console.log('\n[4/4] Lever boards...');
+            console.log('\n[4/5] Lever boards...');
             const leverScraper = new LeverScraper();
             for (const url of LEVER_BOARDS) {
                 try {
@@ -110,6 +111,17 @@ export class JobScheduler {
                 } catch (e) {
                     console.error(`  ${url} failed:`, e);
                 }
+            }
+
+            // 5. Workday boards
+            console.log('\n[5/5] Workday boards...');
+            try {
+                const jobs = await new WorkdayScraper().scrapeAll();
+                const newCount = await deduplicator.processJobs(jobs);
+                totalNew += newCount;
+                console.log(`  → ${newCount} new Workday jobs saved (${jobs.length} scraped)`);
+            } catch (e) {
+                console.error('Workday scrape failed:', e);
             }
 
             console.log(`\n=== Daily scrape complete: ${totalNew} new jobs added ===`);
