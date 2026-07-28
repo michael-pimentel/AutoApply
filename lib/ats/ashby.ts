@@ -25,7 +25,7 @@ const AshbyJobSchema = z.object({
     department: z.string().nullable().optional(),
     location: z.string().nullable().optional(),
     isListed: z.boolean(),
-    isRemote: z.boolean().optional(),
+    isRemote: z.boolean().nullable().optional(),
     workplaceType: z.string().nullable().optional(),
     publishedAt: z.string().nullable().optional(),
     applyUrl: z.string(),

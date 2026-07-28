@@ -55,4 +55,13 @@ describe('ashbyAdapter', () => {
         mockFetchOnce({ postings: [] });
         await expect(ashbyAdapter.fetchJobs('ramp')).rejects.toThrow();
     });
+
+    // Regression: found live against the "ellipsislabs" board during Phase 3 seed
+    // validation. isRemote/workplaceType can be an explicit `null`, not just absent --
+    // z.boolean().optional() rejects that (it only allows boolean | undefined).
+    it('accepts an explicit null for isRemote/workplaceType and falls back to false', async () => {
+        mockFetchOnce({ jobs: [{ ...fixture.jobs[0], isRemote: null, workplaceType: null }], apiVersion: fixture.apiVersion });
+        const jobs = await ashbyAdapter.fetchJobs('ellipsislabs');
+        expect(jobs[0].remote).toBe(false);
+    });
 });
