@@ -11,7 +11,8 @@
     "db:push": "prisma db push",
     "db:studio": "prisma studio",
     "db:generate": "prisma generate",
-    "test": "vitest run"
+    "test": "vitest run",
+    "ingest": "tsx scripts/ingest.ts"
   },
   "dependencies": {
     "@prisma/client": "^6.2.0",

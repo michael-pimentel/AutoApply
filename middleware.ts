@@ -7,8 +7,11 @@ const secret = new TextEncoder().encode(
 
 // Routes that don't need a session
 const PUBLIC_PATHS = [
+    '/',
     '/auth/login',
-    '/auth/register',
+    '/auth/signup',
+    '/auth/forgot-password',
+    '/auth/reset-password',
     '/api/auth',
 ];
 
@@ -24,9 +27,9 @@ export async function middleware(request: NextRequest) {
         return NextResponse.next();
     }
 
-    // Only protect pages and API routes that need auth
-    // (API routes under /api/cron use their own CRON_SECRET)
-    if (pathname.startsWith('/api/cron')) {
+    // /api/ingest authenticates itself with a CRON_SECRET bearer token (checked in
+    // the route handler) instead of a session cookie -- Vercel Cron has no cookie.
+    if (pathname.startsWith('/api/ingest')) {
         return NextResponse.next();
     }
 
