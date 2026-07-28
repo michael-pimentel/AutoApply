@@ -1,6 +1,6 @@
 /**
- * Seeds the Company table from the two SimplifyJobs README files. Regex-extracts
- * every ATS apply URL, derives (provider, token) pairs, dedupes, and upserts.
+ * Seeds the Company table by running every registered source in lib/sources/,
+ * deduping (provider, token) pairs across all of them, and upserting the result.
  *
  * Usage: npx tsx scripts/seed-companies.ts
  */
@@ -8,38 +8,28 @@ import 'dotenv/config';
 import type { AtsProvider } from '@prisma/client';
 import { db } from '../lib/db/db';
 import { fetchJobs } from '../lib/ats';
-import { detectAllAtsInText, humanizeToken, type DetectedCompany } from '../lib/ats/detect';
-import { USER_AGENT } from '../lib/ats/http';
-
-const SOURCES = [
-    'https://raw.githubusercontent.com/SimplifyJobs/New-Grad-Positions/dev/README.md',
-    'https://raw.githubusercontent.com/SimplifyJobs/Summer2026-Internships/dev/README.md',
-];
+import { humanizeToken } from '../lib/ats/detect';
+import { COMPANY_SOURCES } from '../lib/sources';
+import type { SeedToken } from '../lib/sources';
 
 const VALIDATION_SAMPLE_SIZE = 10;
 const VALIDATION_CONCURRENCY = 3;
 
-async function fetchReadme(url: string): Promise<string> {
-    const res = await fetch(url, { headers: { 'User-Agent': USER_AGENT } });
-    if (!res.ok) throw new Error(`Failed to fetch ${url}: HTTP ${res.status}`);
-    return res.text();
-}
-
-function dedupe(companies: DetectedCompany[]): DetectedCompany[] {
-    const seen = new Map<string, DetectedCompany>();
-    for (const c of companies) {
-        seen.set(`${c.ats}:${c.token}`, c);
+function dedupe(tokens: SeedToken[]): { unique: SeedToken[]; duplicatesCollapsed: number } {
+    const seen = new Map<string, SeedToken>();
+    for (const t of tokens) {
+        seen.set(`${t.provider}:${t.token}`, t);
     }
-    return [...seen.values()];
+    return { unique: [...seen.values()], duplicatesCollapsed: tokens.length - seen.size };
 }
 
-async function upsertCompany(company: DetectedCompany): Promise<void> {
+async function upsertCompany(token: SeedToken): Promise<void> {
     await db.company.upsert({
-        where: { ats_token: { ats: company.ats, token: company.token } },
+        where: { ats_token: { ats: token.provider, token: token.token } },
         create: {
-            name: humanizeToken(company.token),
-            ats: company.ats,
-            token: company.token,
+            name: token.companyName ?? humanizeToken(token.token),
+            ats: token.provider,
+            token: token.token,
             active: true,
             failCount: 0,
         },
@@ -102,23 +92,45 @@ async function validateSample(companies: { ats: AtsProvider; token: string; name
 }
 
 async function main() {
-    console.log('Fetching SimplifyJobs READMEs...');
-    const texts = await Promise.all(SOURCES.map(fetchReadme));
+    console.log(`Running ${COMPANY_SOURCES.length} registered source(s): ${COMPANY_SOURCES.map(s => s.name).join(', ')}\n`);
 
-    const found = dedupe(texts.flatMap(detectAllAtsInText));
-    console.log(`\nFound ${found.length} unique (provider, token) pairs across both READMEs.`);
+    const perSourceCounts = new Map<string, number>();
+    const allTokens: SeedToken[] = [];
 
-    for (const company of found) {
-        await upsertCompany(company);
+    for (const source of COMPANY_SOURCES) {
+        try {
+            console.log(`Fetching from ${source.name}...`);
+            const tokens = await source.fetch();
+            perSourceCounts.set(source.name, tokens.length);
+            allTokens.push(...tokens);
+        } catch (err) {
+            const msg = err instanceof Error ? err.message : String(err);
+            console.error(`  ${source.name} failed, skipping: ${msg}`);
+            perSourceCounts.set(source.name, 0);
+        }
+    }
+
+    const { unique, duplicatesCollapsed } = dedupe(allTokens);
+
+    for (const token of unique) {
+        await upsertCompany(token);
     }
 
     const byProvider = new Map<string, number>();
-    for (const c of found) {
-        byProvider.set(c.ats, (byProvider.get(c.ats) ?? 0) + 1);
+    for (const t of unique) {
+        byProvider.set(t.provider, (byProvider.get(t.provider) ?? 0) + 1);
     }
 
     console.log('\n=== Seed summary ===');
-    console.log(`Total unique companies: ${found.length}`);
+    console.log(`Total unique companies: ${unique.length}`);
+    console.log(`Duplicate (provider, token) pairs collapsed across sources: ${duplicatesCollapsed}`);
+
+    console.log('\nBy source (raw tokens found, before cross-source dedup):');
+    for (const [name, count] of perSourceCounts) {
+        console.log(`  ${name.padEnd(20)} ${count}`);
+    }
+
+    console.log('\nBy provider (final unique count):');
     for (const [ats, count] of [...byProvider.entries()].sort((a, b) => b[1] - a[1])) {
         console.log(`  ${ats.padEnd(16)} ${count}`);
     }
