@@ -15,7 +15,11 @@ export function createOpenAICompatibleProvider(opts: {
         throw new Error(`${opts.name.toUpperCase()}_API_KEY is not set in .env`);
     }
 
-    const client = new OpenAI({ apiKey: opts.apiKey, baseURL: opts.baseURL });
+    // maxRetries is the OpenAI SDK's built-in backoff-and-retry for 429/5xx (it honors
+    // a Retry-After header when the API sends one) -- a safety net for the on-click
+    // scoring flow, which fires at most one request per user click and should never
+    // come close to Groq's free-tier rate limit on its own.
+    const client = new OpenAI({ apiKey: opts.apiKey, baseURL: opts.baseURL, maxRetries: 3 });
 
     return {
         name: opts.name,

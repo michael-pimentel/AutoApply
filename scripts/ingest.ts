@@ -5,11 +5,12 @@
  */
 import 'dotenv/config';
 import { db } from '../lib/db/db';
-import { runIngest } from '../lib/ingest';
+import { runIngest, getResumeKeywordsForIngest } from '../lib/ingest';
 
 async function main() {
     console.log('Running ingest...\n');
-    const summary = await runIngest();
+    const resumeKeywords = await getResumeKeywordsForIngest();
+    const summary = await runIngest({ resumeKeywords });
 
     console.log('=== Ingest summary ===');
     console.log(`Companies polled:       ${summary.companiesPolled}`);

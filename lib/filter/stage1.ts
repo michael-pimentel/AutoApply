@@ -20,6 +20,17 @@ function locationPasses(job: FilterableJob, prefs: FilterPrefsInput, locationRe:
 }
 
 /**
+ * The date the age filter actually judges a job by. postedAt (when the ATS reports
+ * it) reflects when the job was really listed; firstSeenAt only reflects when OUR
+ * ingest first noticed it, which is "today" for every job on a first-ever ingest run
+ * regardless of how old the underlying posting actually is. Not every provider
+ * reports postedAt, so this falls back rather than dropping those jobs outright.
+ */
+export function effectivePostedAt(job: Pick<FilterableJob, 'postedAt' | 'firstSeenAt'>): Date {
+    return job.postedAt ?? job.firstSeenAt;
+}
+
+/**
  * Pure, DB-free deterministic filter. Named funnel steps match what the caller is
  * expected to log: total -> afterTitleInclude -> afterTitleExclude -> afterLocation
  * -> afterAge -> final. Company-blacklist, already-reviewed (SKIP/APPLIED), and the
@@ -47,7 +58,7 @@ export function runStage1Filter<T extends FilterableJob>(
     pool = pool.filter(j => locationPasses(j, prefs, locationRe));
     const afterLocation = pool.length;
 
-    pool = pool.filter(j => now.getTime() - j.firstSeenAt.getTime() <= maxAgeMs);
+    pool = pool.filter(j => now.getTime() - effectivePostedAt(j).getTime() <= maxAgeMs);
     const afterAge = pool.length;
 
     pool = pool

@@ -10,6 +10,7 @@ function job(overrides: Partial<FilterableJob> & { id: string; title: string }):
         location: 'Remote',
         remote: true,
         firstSeenAt: NOW,
+        postedAt: null,
         companyName: 'Acme',
         reviewStatus: null,
         salaryMin: null,
@@ -93,9 +94,9 @@ describe('runStage1Filter', () => {
         expect(result.survivors).toHaveLength(0);
     });
 
-    it('respects maxAgeDays', () => {
-        const old = new Date(NOW.getTime() - 22 * 24 * 60 * 60 * 1000);
-        const recent = new Date(NOW.getTime() - 20 * 24 * 60 * 60 * 1000);
+    it('respects maxAgeDays (default is 14 days)', () => {
+        const old = new Date(NOW.getTime() - 16 * 24 * 60 * 60 * 1000);
+        const recent = new Date(NOW.getTime() - 10 * 24 * 60 * 60 * 1000);
         const jobs = [
             job({ id: 'old', title: 'Software Engineer', firstSeenAt: old }),
             job({ id: 'recent', title: 'Software Engineer', firstSeenAt: recent }),
@@ -103,6 +104,40 @@ describe('runStage1Filter', () => {
         const result = runStage1Filter(jobs, DEFAULT_FILTER_PREFS, NO_BLACKLIST, NOW);
         expect(result.survivors.map(j => j.id)).toEqual(['recent']);
         expect(result.funnel.afterAge).toBe(1);
+    });
+
+    describe('age filter uses an effective date (postedAt, falling back to firstSeenAt)', () => {
+        it('rejects a job whose real postedAt is old, even though firstSeenAt is recent', () => {
+            // The exact bug this guards against: first ingest run sets firstSeenAt=today
+            // for a job that was actually posted years ago and just still happens to be open.
+            const oldPostedAt = new Date('2017-01-01');
+            const jobs = [job({
+                id: '1', title: 'Software Engineer', firstSeenAt: NOW, postedAt: oldPostedAt,
+            })];
+            const result = runStage1Filter(jobs, DEFAULT_FILTER_PREFS, NO_BLACKLIST, NOW);
+            expect(result.survivors).toHaveLength(0);
+        });
+
+        it('keeps a job whose real postedAt is recent, even though firstSeenAt is old', () => {
+            const oldFirstSeen = new Date(NOW.getTime() - 40 * 24 * 60 * 60 * 1000);
+            const recentPostedAt = new Date(NOW.getTime() - 3 * 24 * 60 * 60 * 1000);
+            const jobs = [job({
+                id: '1', title: 'Software Engineer', firstSeenAt: oldFirstSeen, postedAt: recentPostedAt,
+            })];
+            const result = runStage1Filter(jobs, DEFAULT_FILTER_PREFS, NO_BLACKLIST, NOW);
+            expect(result.survivors.map(j => j.id)).toEqual(['1']);
+        });
+
+        it('falls back to firstSeenAt when postedAt is null (not every ATS provider reports it)', () => {
+            const recent = new Date(NOW.getTime() - 5 * 24 * 60 * 60 * 1000);
+            const old = new Date(NOW.getTime() - 20 * 24 * 60 * 60 * 1000);
+            const jobs = [
+                job({ id: 'recent-no-posted', title: 'Software Engineer', firstSeenAt: recent, postedAt: null }),
+                job({ id: 'old-no-posted', title: 'Software Engineer', firstSeenAt: old, postedAt: null }),
+            ];
+            const result = runStage1Filter(jobs, DEFAULT_FILTER_PREFS, NO_BLACKLIST, NOW);
+            expect(result.survivors.map(j => j.id)).toEqual(['recent-no-posted']);
+        });
     });
 
     it('excludes a blacklisted company', () => {

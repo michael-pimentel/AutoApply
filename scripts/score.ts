@@ -27,11 +27,12 @@ async function main() {
     }
 
     const f = stage1.funnel;
-    console.log(`Total open jobs:              ${f.total}`);
+    console.log(`Total open jobs (all time):   ${stage1.totalOpenJobsAllTime}`);
+    console.log(`Open + within age window:     ${f.total}  (age cutoff is applied before this point, in SQL, for performance)`);
     console.log(`After title include:          ${f.afterTitleInclude}`);
     console.log(`After title exclude:          ${f.afterTitleExclude}`);
     console.log(`After location:               ${f.afterLocation}`);
-    console.log(`After age:                    ${f.afterAge}`);
+    console.log(`After age:                    ${f.afterAge}  (== after location; age was already applied above)`);
     console.log(`Final stage-1 count:          ${f.final}  (also applies blacklist + already-reviewed + salary)`);
 
     if (stage1.survivors.length === 0) {

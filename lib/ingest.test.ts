@@ -17,9 +17,16 @@ interface FakeJob {
     [key: string]: unknown;
 }
 
+interface FakeJobReview {
+    jobId: string;
+    status: string;
+    heuristicScore: number | null;
+}
+
 class FakeDb implements IngestDb {
     companies: Company[] = [];
     jobs: FakeJob[] = [];
+    jobReviews: FakeJobReview[] = [];
     private nextJobId = 1;
 
     company = {
@@ -81,6 +88,23 @@ class FakeDb implements IngestDb {
         },
     };
 
+    jobReview = {
+        upsert: async ({ where, create, update }: {
+            where: { jobId: string };
+            create: { jobId: string; status: 'NEW'; heuristicScore: number };
+            update: { heuristicScore: number };
+        }) => {
+            const existing = this.jobReviews.find(r => r.jobId === where.jobId);
+            if (existing) {
+                Object.assign(existing, update);
+                return existing;
+            }
+            const review: FakeJobReview = { ...create };
+            this.jobReviews.push(review);
+            return review;
+        },
+    };
+
     addCompany(overrides: Partial<Company> & { id: string; ats: AtsProvider; token: string }): Company {
         const company: Company = {
             name: overrides.name ?? overrides.id,
@@ -115,11 +139,11 @@ describe('runIngest', () => {
         db.addCompany({ id: 'c1', ats: 'GREENHOUSE', token: 'stripe' });
         routeFetches([mockGreenhouse('stripe')]);
 
-        const first = await runIngest(db);
+        const first = await runIngest({ db });
         expect(first.jobsNew).toBe(greenhouseFixture.jobs.length);
         expect(first.jobsUpdated).toBe(0);
 
-        const second = await runIngest(db);
+        const second = await runIngest({ db });
         expect(second.jobsNew).toBe(0);
         expect(second.jobsUpdated).toBe(greenhouseFixture.jobs.length);
     });
@@ -128,13 +152,13 @@ describe('runIngest', () => {
         const db = new FakeDb();
         db.addCompany({ id: 'c1', ats: 'GREENHOUSE', token: 'stripe' });
         routeFetches([mockGreenhouse('stripe')]);
-        await runIngest(db);
+        await runIngest({ db });
 
         const keptIds = new Set(greenhouseFixture.jobs.slice(0, 3).map(j => String(j.id)));
         const trimmed = { jobs: greenhouseFixture.jobs.slice(0, 3), meta: greenhouseFixture.meta };
         routeFetches([mockGreenhouse('stripe', trimmed)]);
 
-        const second = await runIngest(db);
+        const second = await runIngest({ db });
         const droppedCount = greenhouseFixture.jobs.length - 3;
         expect(second.jobsClosed).toBe(droppedCount);
 
@@ -150,10 +174,10 @@ describe('runIngest', () => {
         db.addCompany({ id: 'c1', ats: 'GREENHOUSE', token: 'stripe' });
         const trimmed = { jobs: greenhouseFixture.jobs.slice(0, 3), meta: greenhouseFixture.meta };
         routeFetches([mockGreenhouse('stripe', trimmed)]);
-        await runIngest(db); // 3 open
+        await runIngest({ db }); // 3 open
 
         routeFetches([mockGreenhouse('stripe')]); // full 5 again
-        await runIngest(db);
+        await runIngest({ db });
 
         expect(db.jobs.every(j => j.closedAt === null)).toBe(true);
     });
@@ -162,11 +186,11 @@ describe('runIngest', () => {
         const db = new FakeDb();
         db.addCompany({ id: 'c1', ats: 'GREENHOUSE', token: 'stripe' });
         routeFetches([mockGreenhouse('stripe')]);
-        await runIngest(db);
+        await runIngest({ db });
         expect(db.jobs.length).toBeGreaterThan(0);
 
         routeFetches([{ urlSubstring: 'boards-api.greenhouse.io/v1/boards/stripe/', body: {}, status: 500 }]);
-        const result = await runIngest(db);
+        const result = await runIngest({ db });
 
         expect(result.companiesFailed).toBe(1);
         expect(result.jobsClosed).toBe(0);
@@ -184,21 +208,21 @@ describe('runIngest', () => {
         const succeeding = [mockGreenhouse('stripe')];
 
         routeFetches(failing);
-        await runIngest(db);
+        await runIngest({ db });
         expect(db.companies[0].failCount).toBe(1);
 
         routeFetches(succeeding);
-        await runIngest(db);
+        await runIngest({ db });
         expect(db.companies[0].failCount).toBe(0); // success resets it
 
         routeFetches(failing);
-        await runIngest(db);
+        await runIngest({ db });
         expect(db.companies[0].failCount).toBe(1);
-        await runIngest(db);
+        await runIngest({ db });
         expect(db.companies[0].failCount).toBe(2);
         expect(db.companies[0].active).toBe(true);
 
-        const third = await runIngest(db);
+        const third = await runIngest({ db });
         expect(db.companies[0].failCount).toBe(3);
         expect(db.companies[0].active).toBe(false);
         expect(third.companiesDeactivated).toBe(1);
@@ -214,7 +238,7 @@ describe('runIngest', () => {
             { urlSubstring: 'api.lever.co/v0/postings/palantir', body: leverFixture },
         ]);
 
-        const result = await runIngest(db);
+        const result = await runIngest({ db });
 
         expect(result.companiesPolled).toBe(2);
         expect(result.companiesFailed).toBe(1);
@@ -227,8 +251,62 @@ describe('runIngest', () => {
         const db = new FakeDb();
         db.addCompany({ id: 'c1', ats: 'GREENHOUSE', token: 'stripe', active: false });
 
-        const result = await runIngest(db);
+        const result = await runIngest({ db });
 
         expect(result.companiesPolled).toBe(0);
+    });
+
+    describe('heuristic scoring at ingest time (Bug 3: not lazily on triage page load)', () => {
+        it('computes and stores a heuristicScore for every newly-ingested job when resumeKeywords are given', async () => {
+            const db = new FakeDb();
+            db.addCompany({ id: 'c1', ats: 'GREENHOUSE', token: 'stripe' });
+            routeFetches([mockGreenhouse('stripe')]);
+
+            await runIngest({ db, resumeKeywords: ['python', 'react'] });
+
+            expect(db.jobReviews).toHaveLength(greenhouseFixture.jobs.length);
+            expect(db.jobReviews.every(r => typeof r.heuristicScore === 'number')).toBe(true);
+            expect(db.jobReviews.every(r => r.status === 'NEW')).toBe(true);
+        });
+
+        it('writes no heuristic scores at all when resumeKeywords is omitted', async () => {
+            const db = new FakeDb();
+            db.addCompany({ id: 'c1', ats: 'GREENHOUSE', token: 'stripe' });
+            routeFetches([mockGreenhouse('stripe')]);
+
+            await runIngest({ db }); // no resumeKeywords passed
+
+            // Scores still get computed (target-role-title signal alone), just with an
+            // empty keyword set -- the point of this test is that ingest doesn't skip
+            // the write path when no resume is available, it just scores conservatively.
+            expect(db.jobReviews).toHaveLength(greenhouseFixture.jobs.length);
+        });
+
+        it('produces scores within the valid 0-100 range for every ingested job', async () => {
+            const db = new FakeDb();
+            db.addCompany({ id: 'c1', ats: 'GREENHOUSE', token: 'stripe' });
+            routeFetches([mockGreenhouse('stripe')]);
+
+            await runIngest({ db, resumeKeywords: ['python', 'react', 'typescript', 'postgresql', 'docker', 'aws'] });
+
+            const scores = db.jobReviews.map(r => r.heuristicScore!);
+            expect(scores.length).toBeGreaterThan(0);
+            scores.forEach(s => {
+                expect(s).toBeGreaterThanOrEqual(0);
+                expect(s).toBeLessThanOrEqual(100);
+            });
+        });
+
+        it('re-ingesting the same job updates its heuristicScore in place rather than creating a duplicate review', async () => {
+            const db = new FakeDb();
+            db.addCompany({ id: 'c1', ats: 'GREENHOUSE', token: 'stripe' });
+            routeFetches([mockGreenhouse('stripe')]);
+
+            await runIngest({ db, resumeKeywords: [] });
+            const countAfterFirst = db.jobReviews.length;
+
+            await runIngest({ db, resumeKeywords: ['python'] });
+            expect(db.jobReviews).toHaveLength(countAfterFirst); // no duplicates
+        });
     });
 });

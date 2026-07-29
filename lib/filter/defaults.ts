@@ -74,6 +74,6 @@ export const DEFAULT_FILTER_PREFS: FilterPrefsInput = {
         'us remote',
     ],
     remoteOnly: false,
-    maxAgeDays: 21,
+    maxAgeDays: 14,
     minSalary: null,
 };

@@ -31,6 +31,11 @@ model User {
   passwordHash String
   createdAt DateTime @default(now())
 
+  // Password reset -- resetTokenHash stores SHA-256(raw token); the raw token
+  // only ever goes out in the reset email, never persisted.
+  resetTokenHash       String?   @unique
+  resetTokenExpiresAt  DateTime?
+
   // Relations
   resumes           Resume[]
   applications      Application[]
@@ -117,17 +122,20 @@ model Job {
   @@unique([companyId, externalId])
   @@index([firstSeenAt])
   @@index([title])
+  @@index([closedAt])
+  @@index([postedAt])
 }
 
 model JobReview {
-  id          String          @id @default(cuid())
-  jobId       String          @unique
-  job         Job             @relation(fields: [jobId], references: [id], onDelete: Cascade)
-  status      JobReviewStatus @default(NEW)
-  score       Int?            // 0-100, from LLM stage-2 scoring
-  scoreReason String?
-  notes       String?
-  reviewedAt  DateTime?       // set when the user actually triages it (shortlist/skip/applied); null while just NEW/scored
+  id             String          @id @default(cuid())
+  jobId          String          @unique
+  job            Job             @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  status         JobReviewStatus @default(NEW)
+  heuristicScore Int?            // 0-100, free deterministic pre-rank -- distinct from the LLM score
+  score          Int?            // 0-100, from LLM scoring (Phase 5 bulk or Phase 6 on-click)
+  scoreReason    String?
+  notes          String?
+  reviewedAt     DateTime?       // set when the user actually triages it (shortlist/skip/applied); null while just NEW/scored
 
   @@index([status])
 }

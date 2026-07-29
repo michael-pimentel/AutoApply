@@ -6,7 +6,8 @@ export interface FilterableJob {
     title: string;
     location: string | null;
     remote: boolean;
-    firstSeenAt: Date;
+    firstSeenAt: Date; // when OUR ingest first saw it -- not when the job was posted
+    postedAt: Date | null; // when the ATS says it was posted; not every provider reports this
     companyName: string;
     reviewStatus: JobReviewStatus | null; // null = no JobReview row yet
     salaryMin: number | null;
