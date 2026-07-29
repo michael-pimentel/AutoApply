@@ -12,7 +12,8 @@
     "db:studio": "prisma studio",
     "db:generate": "prisma generate",
     "test": "vitest run",
-    "ingest": "tsx scripts/ingest.ts"
+    "ingest": "tsx scripts/ingest.ts",
+    "score": "tsx scripts/score.ts"
   },
   "dependencies": {
     "@prisma/client": "^6.2.0",
