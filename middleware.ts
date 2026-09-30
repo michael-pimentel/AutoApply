@@ -45,6 +45,12 @@ export async function middleware(request: NextRequest) {
         return NextResponse.next();
     }
 
+    // /api/ext/* is called by the browser extension with an API token, not a cookie;
+    // every route there is wrapped in withApiToken (lib/auth/api-token.ts).
+    if (matchesPrefix(pathname, '/api/ext')) {
+        return NextResponse.next();
+    }
+
     const token = request.cookies.get('session')?.value;
 
     if (!token) {

@@ -63,4 +63,11 @@ describe('middleware', () => {
     it('leaves /api/ingest to its own CRON_SECRET check', async () => {
         expect(passedThrough(await run('/api/ingest'))).toBe(true);
     });
+
+    it('leaves /api/ext/* to the route-level API token check', async () => {
+        expect(passedThrough(await run('/api/ext/me'))).toBe(true);
+        expect(passedThrough(await run('/api/ext/answer/save'))).toBe(true);
+        // ...but only that tree, on a segment boundary.
+        expect((await run('/api/extra')).status).toBe(401);
+    });
 });

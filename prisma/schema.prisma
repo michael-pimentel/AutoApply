@@ -42,6 +42,7 @@ model User {
   companyBlacklist  CompanyBlacklist[]
   userProfile       UserProfile?
   filterPrefs       UserFilterPrefs?
+  apiTokens         ApiToken[]
 }
 
 model UserProfile {
@@ -234,5 +235,22 @@ model CompanyBlacklist {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, companyName])
+  @@index([userId])
+}
+
+// Bearer tokens for the browser extension (/api/ext/*). Only a SHA-256 hash is stored;
+// the raw token is shown once when generated and can't be recovered afterwards.
+model ApiToken {
+  id         String    @id @default(cuid())
+  userId     String
+  name       String
+  tokenHash  String    @unique
+  prefix     String    // first characters of the raw token, so the user can tell tokens apart
+  createdAt  DateTime  @default(now())
+  lastUsedAt DateTime?
+  revokedAt  DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
   @@index([userId])
 }
