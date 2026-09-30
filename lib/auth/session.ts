@@ -1,10 +1,9 @@
 import { SignJWT, jwtVerify } from 'jose';
 import { cookies } from 'next/headers';
 import { NextRequest } from 'next/server';
+import { getJwtSecret } from './jwt-secret';
 
-const secret = new TextEncoder().encode(
-    process.env.JWT_SECRET || 'fallback-secret-key-change-in-production'
-);
+const secret = getJwtSecret();
 
 export interface SessionPayload {
     userId: string;

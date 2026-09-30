@@ -1,13 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { jwtVerify } from 'jose';
+import { getJwtSecret } from './lib/auth/jwt-secret';
 
-const secret = new TextEncoder().encode(
-    process.env.JWT_SECRET || 'fallback-secret-key-change-in-production'
-);
+const secret = getJwtSecret();
 
-// Routes that don't need a session
-const PUBLIC_PATHS = [
-    '/',
+// The landing page is public, but ONLY the landing page -- matched exactly. (A prefix
+// match on '/' made every path public, which silently disabled this whole middleware.)
+const PUBLIC_EXACT = new Set(['/']);
+
+// Public route trees, matched on a path-segment boundary so '/auth/login' doesn't also
+// open up '/auth/loginx'.
+const PUBLIC_PREFIXES = [
     '/auth/login',
     '/auth/signup',
     '/auth/forgot-password',
@@ -15,12 +18,20 @@ const PUBLIC_PATHS = [
     '/api/auth',
 ];
 
+function matchesPrefix(pathname: string, prefix: string): boolean {
+    return pathname === prefix || pathname.startsWith(`${prefix}/`);
+}
+
+export function isPublicPath(pathname: string): boolean {
+    return PUBLIC_EXACT.has(pathname) || PUBLIC_PREFIXES.some(p => matchesPrefix(pathname, p));
+}
+
 export async function middleware(request: NextRequest) {
     const { pathname } = request.nextUrl;
 
     // Allow public paths and static assets through
     if (
-        PUBLIC_PATHS.some(p => pathname.startsWith(p)) ||
+        isPublicPath(pathname) ||
         pathname.startsWith('/_next') ||
         pathname.startsWith('/favicon')
     ) {
@@ -29,7 +40,8 @@ export async function middleware(request: NextRequest) {
 
     // /api/ingest authenticates itself with a CRON_SECRET bearer token (checked in
     // the route handler) instead of a session cookie -- Vercel Cron has no cookie.
-    if (pathname.startsWith('/api/ingest')) {
+    // /api/ingest/trigger is the session-authenticated variant and checks its own session.
+    if (matchesPrefix(pathname, '/api/ingest')) {
         return NextResponse.next();
     }
 
