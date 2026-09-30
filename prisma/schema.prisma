@@ -43,6 +43,7 @@ model User {
   userProfile       UserProfile?
   filterPrefs       UserFilterPrefs?
   apiTokens         ApiToken[]
+  answerBank        AnswerBank[]
 }
 
 model UserProfile {
@@ -253,4 +254,21 @@ model ApiToken {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
+}
+
+// Answers the user actually submitted on application forms, keyed by a normalized
+// form of the question so "Why Stripe? *" and "why stripe" hit the same entry.
+// Written only from final submitted values, never from unreviewed LLM drafts.
+model AnswerBank {
+  id            String   @id @default(cuid())
+  userId        String
+  questionText  String   @db.Text  // as it last appeared on a form
+  normalizedKey String             // normalizeQuestion(questionText), see lib/ext/question.ts
+  answer        String   @db.Text
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, normalizedKey])
 }

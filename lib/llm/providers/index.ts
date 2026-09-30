@@ -11,9 +11,17 @@ const FACTORIES: Record<string, () => LLMProvider> = {
     ollama: createOllamaProvider,
 };
 
-/** Picks ONE provider based on LLM_PROVIDER (default "groq") -- a switch, not a fallback chain. */
+/**
+ * LLM_PROVIDER when set; otherwise Groq in production and a local Ollama everywhere
+ * else, so development never spends API quota by accident.
+ */
+export function selectedProviderName(env: NodeJS.ProcessEnv = process.env): string {
+    return (env.LLM_PROVIDER || (env.NODE_ENV === 'production' ? 'groq' : 'ollama')).toLowerCase();
+}
+
+/** Picks ONE provider (see selectedProviderName) -- a switch, not a fallback chain. */
 export function getLLMProvider(): LLMProvider {
-    const selected = (process.env.LLM_PROVIDER || 'groq').toLowerCase();
+    const selected = selectedProviderName();
     const factory = FACTORIES[selected];
     if (!factory) {
         throw new Error(`Unknown LLM_PROVIDER "${selected}". Expected one of: ${Object.keys(FACTORIES).join(', ')}.`);
