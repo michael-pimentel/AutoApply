@@ -115,6 +115,9 @@ model Job {
   firstSeenAt    DateTime  @default(now())
   lastSeenAt     DateTime  @updatedAt
   closedAt       DateTime?
+  // True when the job no longer matches the user's ingest title filter. Hidden from
+  // triage but never deleted -- a scan only ever flips this flag or sets closedAt.
+  filteredOut    Boolean   @default(false)
 
   review         JobReview?
   applications   Application[]
@@ -124,6 +127,7 @@ model Job {
   @@index([title])
   @@index([closedAt])
   @@index([postedAt])
+  @@index([filteredOut])
 }
 
 model JobReview {
@@ -147,7 +151,8 @@ model UserFilterPrefs {
 
   titleIncludePatterns     String[] @default([])
   titleExcludePatterns     String[] @default([])
-  locationAllow            String[] @default([])
+  locationAllow            String[] @default([])  // extra regex allow-patterns, OR'd with usOnly
+  usOnly                   Boolean  @default(true) // location must pass isUsLocation() (lib/filter/location.ts)
   remoteOnly               Boolean  @default(false)
   maxAgeDays               Int      @default(14)
   excludeSeniorityPatterns String[] @default([])

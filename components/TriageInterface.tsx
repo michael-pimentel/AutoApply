@@ -34,6 +34,7 @@ interface TriageInterfaceProps {
     initialJobs: TriageJob[];
     stats: TriageStats;
     hasResume: boolean;
+    initialKeywords: string[];
 }
 
 const ROW_HEIGHT = 72;
@@ -60,7 +61,7 @@ function scoreColor(score: number): string {
     return 'bg-red-500/10 text-red-400 border border-red-500/20';
 }
 
-export default function TriageInterface({ initialJobs, stats: initialStats, hasResume }: TriageInterfaceProps) {
+export default function TriageInterface({ initialJobs, stats: initialStats, hasResume, initialKeywords }: TriageInterfaceProps) {
     const [jobs, setJobs] = useState<TriageJob[]>(initialJobs);
     const [selectedId, setSelectedId] = useState<string | null>(initialJobs[0]?.id ?? null);
     const [stats, setStats] = useState<TriageStats>(initialStats);
@@ -69,8 +70,55 @@ export default function TriageInterface({ initialJobs, stats: initialStats, hasR
     const [search, setSearch] = useState('');
     const [scoringJobId, setScoringJobId] = useState<string | null>(null);
     const [scoreError, setScoreError] = useState<string | null>(null);
+    const [scanning, setScanning] = useState(false);
+    const [scanError, setScanError] = useState<string | null>(null);
+    const [keywordsText, setKeywordsText] = useState(initialKeywords.join(', '));
+    const [savingKeywords, setSavingKeywords] = useState(false);
+    const [keywordsSaved, setKeywordsSaved] = useState(false);
+    const [keywordsError, setKeywordsError] = useState<string | null>(null);
 
     const parentRef = useRef<HTMLDivElement>(null);
+
+    // Runs the same scrape ingest normally runs on, then reloads so the list reflects
+    // whatever's new/updated/closed -- a full reload (not just refetching props) because
+    // `jobs` state is seeded from `initialJobs` only once, on mount.
+    const handleScan = useCallback(async () => {
+        setScanning(true);
+        setScanError(null);
+        try {
+            const res = await fetch('/api/ingest/trigger', { method: 'POST' });
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.error || 'Scan failed');
+            window.location.reload();
+        } catch (err) {
+            setScanError(err instanceof Error ? err.message : 'Scan failed');
+            setScanning(false);
+        }
+    }, []);
+
+    // Keywords control what "Scan for new jobs" stores at all (see lib/ingest.ts) --
+    // saving here only updates what future scans keep, it doesn't touch the current list.
+    const handleSaveKeywords = useCallback(async () => {
+        const keywords = keywordsText.split(',').map(k => k.trim()).filter(Boolean);
+        setSavingKeywords(true);
+        setKeywordsError(null);
+        setKeywordsSaved(false);
+        try {
+            const res = await fetch('/api/filter-prefs', {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ keywords }),
+            });
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.error || 'Save failed');
+            setKeywordsText(data.keywords.join(', ')); // show what was stored (deduped)
+            setKeywordsSaved(true);
+        } catch (err) {
+            setKeywordsError(err instanceof Error ? err.message : 'Save failed');
+        } finally {
+            setSavingKeywords(false);
+        }
+    }, [keywordsText]);
 
     const visibleJobs = useMemo(() => {
         const q = search.trim().toLowerCase();
@@ -245,8 +293,38 @@ export default function TriageInterface({ initialJobs, stats: initialStats, hasR
                 </div>
             )}
 
+            {/* Keywords -- controls what "Scan for new jobs" stores at all, not just what's shown */}
+            <div className="flex items-center gap-2 mb-3 shrink-0">
+                <label className="text-xs text-zinc-500 shrink-0" title="Comma-separated. Only job titles containing at least one of these get scanned into your list.">
+                    Only scan titles containing:
+                </label>
+                <input
+                    type="text" value={keywordsText}
+                    onChange={e => { setKeywordsText(e.target.value); setKeywordsSaved(false); }}
+                    placeholder="software engineer, swe, backend, intern"
+                    className="input flex-1 py-1.5 px-3 text-sm"
+                />
+                <button
+                    onClick={handleSaveKeywords}
+                    disabled={savingKeywords}
+                    className="btn-primary text-xs px-3 py-1.5 disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
+                >
+                    {savingKeywords ? 'Saving...' : 'Save'}
+                </button>
+                {keywordsSaved && <span className="text-xs text-green-400 shrink-0">Saved -- Scan for new jobs to apply it</span>}
+                {keywordsError && <span className="text-xs text-red-400 shrink-0">{keywordsError}</span>}
+            </div>
+
             {/* Filters */}
             <div className="flex items-center gap-4 mb-4 shrink-0">
+                <button
+                    onClick={handleScan}
+                    disabled={scanning}
+                    className="btn-primary text-xs px-3 py-1.5 disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
+                    title="Scrape all companies for new postings, close ones that disappeared, then reload"
+                >
+                    {scanning ? 'Scanning...' : 'Scan for new jobs'}
+                </button>
                 <label className="flex items-center gap-2 text-sm text-zinc-400">
                     <input type="checkbox" checked={remoteOnly} onChange={e => setRemoteOnly(e.target.checked)} className="accent-[#e4a820]" />
                     Remote only
@@ -266,6 +344,10 @@ export default function TriageInterface({ initialJobs, stats: initialStats, hasR
                 />
                 <span className="text-xs text-zinc-600 whitespace-nowrap">{visibleJobs.length} shown</span>
             </div>
+
+            {scanError && (
+                <p className="text-xs text-red-400 mb-4 -mt-2 shrink-0">Scan failed: {scanError}</p>
+            )}
 
             {/* List + detail pane */}
             <div className="flex-1 grid grid-cols-5 gap-4 min-h-0">

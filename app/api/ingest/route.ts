@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { runIngest, getResumeKeywordsForIngest } from '@/lib/ingest';
+import { runIngest, getResumeKeywordsForIngest, getTitleFilterForIngest } from '@/lib/ingest';
 
 async function handleIngest(request: NextRequest) {
     const cronSecret = process.env.CRON_SECRET;
@@ -16,7 +16,8 @@ async function handleIngest(request: NextRequest) {
 
     try {
         const resumeKeywords = await getResumeKeywordsForIngest();
-        const summary = await runIngest({ resumeKeywords });
+        const titleFilter = await getTitleFilterForIngest();
+        const summary = await runIngest({ resumeKeywords, titleFilter });
         return NextResponse.json(summary);
     } catch (error) {
         console.error('Ingest error:', error);

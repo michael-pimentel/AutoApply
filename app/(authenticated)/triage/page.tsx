@@ -2,6 +2,7 @@ import { db } from '@/lib/db/db';
 import { getSession } from '@/lib/auth/session';
 import { redirect } from 'next/navigation';
 import { runStage1 } from '@/lib/filter/run-stage1';
+import { patternsToKeywords } from '@/lib/filter/keywords';
 import { getResumeText } from '@/lib/scoring/get-resume-text';
 import TriageInterface, { type TriageJob } from '@/components/TriageInterface';
 
@@ -16,6 +17,12 @@ export default async function TriagePage() {
     if (!session) redirect('/auth/login');
 
     const stage1 = await runStage1(session.userId);
+
+    // Seeded by runStage1 above if this is the first time, so this always finds a row.
+    const filterPrefs = await db.userFilterPrefs.findUnique({
+        where: { userId: session.userId },
+        select: { titleIncludePatterns: true },
+    });
 
     let resumeText = '';
     try {
@@ -65,6 +72,7 @@ export default async function TriagePage() {
             initialJobs={jobs}
             stats={{ newToday, remaining, shortlisted, appliedThisWeek }}
             hasResume={resumeText.length > 0}
+            initialKeywords={patternsToKeywords(filterPrefs?.titleIncludePatterns ?? [])}
         />
     );
 }

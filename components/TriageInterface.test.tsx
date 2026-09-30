@@ -55,7 +55,7 @@ afterEach(() => {
 function renderList(jobs: TriageJob[]) {
     vi.stubGlobal('fetch', vi.fn(async (_input: RequestInfo | URL) => new Response(JSON.stringify({ success: true }), { status: 200 })));
     vi.stubGlobal('open', vi.fn());
-    return render(<TriageInterface initialJobs={jobs} stats={STATS} hasResume={false} />);
+    return render(<TriageInterface initialJobs={jobs} stats={STATS} hasResume={false} initialKeywords={[]} />);
 }
 
 describe('TriageInterface selection', () => {
@@ -95,7 +95,7 @@ describe('TriageInterface selection', () => {
         const fetchSpy = vi.fn(async (_input: RequestInfo | URL) => new Response(JSON.stringify({ success: true }), { status: 200 }));
         vi.stubGlobal('fetch', fetchSpy);
         vi.stubGlobal('open', vi.fn());
-        render(<TriageInterface initialJobs={jobs} stats={STATS} hasResume={false} />);
+        render(<TriageInterface initialJobs={jobs} stats={STATS} hasResume={false} initialKeywords={[]} />);
 
         await user.click(screen.getByText('Job b'));
         const applyLink = await screen.findByRole('link', { name: /apply/i });
@@ -113,7 +113,7 @@ describe('TriageInterface selection', () => {
         const fetchSpy = vi.fn(async (_input: RequestInfo | URL) => new Response(JSON.stringify({ success: true }), { status: 200 }));
         vi.stubGlobal('fetch', fetchSpy);
         vi.stubGlobal('open', vi.fn());
-        render(<TriageInterface initialJobs={jobs} stats={STATS} hasResume={false} />);
+        render(<TriageInterface initialJobs={jobs} stats={STATS} hasResume={false} initialKeywords={[]} />);
 
         const user = userEvent.setup();
         await user.keyboard('j'); // a -> b

@@ -50,22 +50,63 @@ describe('runStage1Filter', () => {
     });
 
     it('does not treat "vp" or "ca" as substrings of unrelated words', () => {
-        // Regression guard for the word-boundary fix on the two short abbreviation patterns.
+        // Regression guard for the word-boundary fix on the short state-abbreviation
+        // patterns. "Casablanca" contains the literal substring "ca" twice, but never as
+        // a standalone word, so \bca\b must not false-match it -- Morocco is genuinely
+        // outside the US-or-remote location scope, so this job should still be rejected.
         const jobs = [
-            job({ id: '1', title: 'Software Engineer - Developer Platform', location: 'Chicago, IL', remote: false }),
+            job({ id: '1', title: 'Software Engineer - Developer Platform', location: 'Casablanca, Morocco', remote: false }),
         ];
         const result = runStage1Filter(jobs, DEFAULT_FILTER_PREFS, NO_BLACKLIST, NOW);
-        // "Developer" contains no "vp"; "Chicago" contains the substring "ca" but not
-        // as a whole word -- this job should fail on LOCATION (Chicago isn't allowed),
-        // not survive by accident because "ca" false-matched inside "Chicago".
         expect(result.survivors).toHaveLength(0);
         expect(result.funnel.afterTitleExclude).toBe(1); // title itself is fine
-        expect(result.funnel.afterLocation).toBe(0); // Chicago correctly rejected
+        expect(result.funnel.afterLocation).toBe(0); // Casablanca correctly rejected
     });
 
-    it('passes remote jobs regardless of location text', () => {
+    it('matches "Intern"/"Internship" titles without false-matching "Internal"/"International"', () => {
+        // "Internal" and "International" both start with the literal substring "intern",
+        // which is exactly why the include pattern needs more than a bare substring match.
+        const jobs = [
+            job({ id: 'intern', title: 'Software Engineering Intern' }),
+            job({ id: 'internship', title: '2026 Summer Internship - Software Development' }),
+            job({ id: 'internal', title: 'Manager, Internal Audit' }),
+            job({ id: 'international', title: 'International Media Manager' }),
+        ];
+        const result = runStage1Filter(jobs, DEFAULT_FILTER_PREFS, NO_BLACKLIST, NOW);
+        expect(result.survivors.map(j => j.id).sort()).toEqual(['intern', 'internship']);
+    });
+
+    it('passes remote jobs whose location names no country', () => {
         const jobs = [job({ id: '1', title: 'Backend Engineer', remote: true, location: 'Anywhere' })];
         const result = runStage1Filter(jobs, DEFAULT_FILTER_PREFS, NO_BLACKLIST, NOW);
+        expect(result.survivors.map(j => j.id)).toEqual(['1']);
+    });
+
+    it('drops a remote job restricted to another country', () => {
+        const jobs = [job({ id: '1', title: 'Backend Engineer', remote: true, location: 'Remote - Canada' })];
+        const result = runStage1Filter(jobs, DEFAULT_FILTER_PREFS, NO_BLACKLIST, NOW);
+        expect(result.survivors).toHaveLength(0);
+    });
+
+    it('US filter rejects foreign locations whose country code collides with a state code', () => {
+        const foreign = ['Bengaluru, IN', 'Berlin, DE', 'Tel Aviv, IL', 'Bogota, CO', 'Toronto, ON, CA', 'Hybrid in London'];
+        const us = ['San Jose, CA', 'Remote - US', 'New York, NY'];
+        const jobs = [...foreign, ...us].map(location => job({ id: location, title: 'Backend Engineer', remote: false, location }));
+        const result = runStage1Filter(jobs, DEFAULT_FILTER_PREFS, NO_BLACKLIST, NOW);
+        expect(result.survivors.map(j => j.id)).toEqual(us);
+    });
+
+    it('usOnly=false with no locationAllow patterns passes any location', () => {
+        const prefs = { ...DEFAULT_FILTER_PREFS, usOnly: false };
+        const jobs = [job({ id: '1', title: 'Backend Engineer', remote: false, location: 'Berlin, DE' })];
+        const result = runStage1Filter(jobs, prefs, NO_BLACKLIST, NOW);
+        expect(result.survivors.map(j => j.id)).toEqual(['1']);
+    });
+
+    it('a locationAllow pattern admits a location the US filter would reject', () => {
+        const prefs = { ...DEFAULT_FILTER_PREFS, locationAllow: ['toronto'] };
+        const jobs = [job({ id: '1', title: 'Backend Engineer', remote: false, location: 'Toronto, ON, CA' })];
+        const result = runStage1Filter(jobs, prefs, NO_BLACKLIST, NOW);
         expect(result.survivors.map(j => j.id)).toEqual(['1']);
     });
 
@@ -75,8 +116,14 @@ describe('runStage1Filter', () => {
         expect(result.survivors.map(j => j.id)).toEqual(['1']);
     });
 
-    it('drops a non-remote job outside California', () => {
+    it('keeps a non-remote job anywhere in the US, not just California', () => {
         const jobs = [job({ id: '1', title: 'Backend Engineer', remote: false, location: 'Austin, TX' })];
+        const result = runStage1Filter(jobs, DEFAULT_FILTER_PREFS, NO_BLACKLIST, NOW);
+        expect(result.survivors.map(j => j.id)).toEqual(['1']);
+    });
+
+    it('drops a non-remote job outside the US', () => {
+        const jobs = [job({ id: '1', title: 'Backend Engineer', remote: false, location: 'London, United Kingdom' })];
         const result = runStage1Filter(jobs, DEFAULT_FILTER_PREFS, NO_BLACKLIST, NOW);
         expect(result.survivors).toHaveLength(0);
     });
@@ -190,7 +237,7 @@ describe('runStage1Filter', () => {
             job({ id: '1', title: 'Software Engineer, New Grad' }),
             job({ id: '2', title: 'Senior Software Engineer' }),
             job({ id: '3', title: 'Product Manager' }),
-            job({ id: '4', title: 'Backend Engineer', remote: false, location: 'Austin, TX' }),
+            job({ id: '4', title: 'Backend Engineer', remote: false, location: 'Toronto, ON, Canada' }),
             job({ id: '5', title: 'ML Engineer', firstSeenAt: new Date(NOW.getTime() - 30 * 24 * 60 * 60 * 1000) }),
         ];
         const result = runStage1Filter(jobs, DEFAULT_FILTER_PREFS, NO_BLACKLIST, NOW);

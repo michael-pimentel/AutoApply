@@ -1,6 +1,33 @@
 import type { FilterableJob, FilterPrefsInput, Stage1Result } from './types';
+import { isUsLocation } from './location';
 
 const SKIPPED_STATUSES = new Set(['SKIP', 'APPLIED']);
+
+export interface CompiledTitlePatterns {
+    includeRe: RegExp[];
+    excludeRe: RegExp[];
+}
+
+/** Shared by stage1's title funnel steps and ingest's store-or-skip decision, so both
+ *  always agree on what "matches" means. */
+export function compileTitlePatterns(
+    prefs: Pick<FilterPrefsInput, 'titleIncludePatterns' | 'titleExcludePatterns' | 'excludeSeniorityPatterns'>
+): CompiledTitlePatterns {
+    return {
+        includeRe: prefs.titleIncludePatterns.map(p => new RegExp(p, 'i')),
+        excludeRe: [...prefs.titleExcludePatterns, ...prefs.excludeSeniorityPatterns].map(p => new RegExp(p, 'i')),
+    };
+}
+
+export function titleMatchesFilter(title: string, compiled: CompiledTitlePatterns): boolean {
+    return compiled.includeRe.some(r => r.test(title)) && !compiled.excludeRe.some(r => r.test(title));
+}
+
+/** Escapes regex metacharacters so a plain, user-typed keyword matches itself literally
+ *  instead of being interpreted as a regex pattern. */
+export function escapeRegExp(text: string): string {
+    return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
 
 function salaryPasses(job: FilterableJob, minSalary: number | null): boolean {
     if (minSalary == null) return true;
@@ -13,10 +40,11 @@ function salaryPasses(job: FilterableJob, minSalary: number | null): boolean {
 }
 
 function locationPasses(job: FilterableJob, prefs: FilterPrefsInput, locationRe: RegExp[]): boolean {
-    if (prefs.remoteOnly) return job.remote === true;
-    if (job.remote === true) return true;
-    if (!job.location) return false;
-    return locationRe.some(r => r.test(job.location!));
+    if (prefs.remoteOnly && job.remote !== true) return false;
+    if (job.location && locationRe.some(r => r.test(job.location!))) return true;
+    // usOnly also covers remote jobs: "Remote - Canada" is flagged remote but isn't US.
+    if (prefs.usOnly) return isUsLocation(job.location, job.remote);
+    return job.remote === true || locationRe.length === 0;
 }
 
 /**
@@ -42,8 +70,7 @@ export function runStage1Filter<T extends FilterableJob>(
     blacklistedCompanyNames: ReadonlySet<string>,
     now: Date = new Date()
 ): Stage1Result<T> {
-    const includeRe = prefs.titleIncludePatterns.map(p => new RegExp(p, 'i'));
-    const excludeRe = [...prefs.titleExcludePatterns, ...prefs.excludeSeniorityPatterns].map(p => new RegExp(p, 'i'));
+    const { includeRe, excludeRe } = compileTitlePatterns(prefs);
     const locationRe = prefs.locationAllow.map(p => new RegExp(p, 'i'));
     const maxAgeMs = prefs.maxAgeDays * 24 * 60 * 60 * 1000;
 

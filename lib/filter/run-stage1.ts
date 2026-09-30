@@ -38,6 +38,7 @@ async function getOrSeedFilterPrefs(userId: string): Promise<{ prefs: typeof DEF
                 titleExcludePatterns: existing.titleExcludePatterns,
                 excludeSeniorityPatterns: existing.excludeSeniorityPatterns,
                 locationAllow: existing.locationAllow,
+                usOnly: existing.usOnly,
                 remoteOnly: existing.remoteOnly,
                 maxAgeDays: existing.maxAgeDays,
                 minSalary: existing.minSalary,
@@ -64,7 +65,8 @@ export async function runStage1(userId?: string): Promise<RunStage1Output> {
     });
     const blacklistedNames = new Set(blacklist.map(b => b.companyName.toLowerCase()));
 
-    const totalOpenJobsAllTime = await db.job.count({ where: { closedAt: null } });
+    // filteredOut jobs no longer match the ingest title filter -- kept in the table, never shown.
+    const totalOpenJobsAllTime = await db.job.count({ where: { closedAt: null, filteredOut: false } });
 
     // Stage 1's decision (title/location/age/salary/blacklist) only needs the lightweight
     // FilterableJob slice -- NOT descriptionText/descriptionHtml, which are large @db.Text
@@ -86,6 +88,7 @@ export async function runStage1(userId?: string): Promise<RunStage1Output> {
     const jobs = await db.job.findMany({
         where: {
             closedAt: null,
+            filteredOut: false,
             OR: [{ postedAt: { gte: cutoff } }, { postedAt: null, firstSeenAt: { gte: cutoff } }],
         },
         select: {

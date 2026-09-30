@@ -1,6 +1,7 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import type { AtsProvider, Company } from '@prisma/client';
 import { runIngest, type IngestDb } from './ingest';
+import { compileTitlePatterns } from './filter/stage1';
 import { mockFetchByUrl } from './ats/test-helpers';
 import greenhouseFixture from './ats/__fixtures__/greenhouse.json';
 import leverFixture from './ats/__fixtures__/lever.json';
@@ -14,6 +15,7 @@ interface FakeJob {
     companyId: string;
     externalId: string;
     closedAt: Date | null;
+    filteredOut: boolean;
     [key: string]: unknown;
 }
 
@@ -21,12 +23,14 @@ interface FakeJobReview {
     jobId: string;
     status: string;
     heuristicScore: number | null;
+    score?: number | null;
 }
 
 class FakeDb implements IngestDb {
     companies: Company[] = [];
     jobs: FakeJob[] = [];
     jobReviews: FakeJobReview[] = [];
+    applicationCountByJobId = new Map<string, number>();
     private nextJobId = 1;
 
     company = {
@@ -50,7 +54,11 @@ class FakeDb implements IngestDb {
 
     job = {
         findMany: async ({ where }: { where: { companyId: string } }) => {
-            return this.jobs.filter(j => j.companyId === where.companyId).map(j => ({ externalId: j.externalId }));
+            return this.jobs.filter(j => j.companyId === where.companyId).map(j => ({
+                id: j.id,
+                externalId: j.externalId,
+                filteredOut: j.filteredOut,
+            }));
         },
         upsert: async ({ where, create, update }: {
             where: { companyId_externalId: { companyId: string; externalId: string } };
@@ -68,6 +76,7 @@ class FakeDb implements IngestDb {
                 companyId,
                 externalId,
                 closedAt: null,
+                filteredOut: false,
                 firstSeenAt: new Date(),
                 ...create,
             };
@@ -85,6 +94,14 @@ class FakeDb implements IngestDb {
             );
             matches.forEach(j => { j.closedAt = data.closedAt; });
             return { count: matches.length };
+        },
+        // No delete: IngestDb has none, and if ingest ever grew one this fake would
+        // throw "not a function" and fail every test below.
+        update: async ({ where, data }: { where: { id: string }; data: { filteredOut: boolean } }) => {
+            const job = this.jobs.find(j => j.id === where.id);
+            if (!job) throw new Error(`no fake job ${where.id}`);
+            Object.assign(job, data);
+            return job;
         },
     };
 
@@ -307,6 +324,121 @@ describe('runIngest', () => {
 
             await runIngest({ db, resumeKeywords: ['python'] });
             expect(db.jobReviews).toHaveLength(countAfterFirst); // no duplicates
+        });
+    });
+
+    describe('title filtering at ingest time (only store what the user actually wants to see)', () => {
+        // Fixture titles are all "Account Executive, <variant>" -- exactly one contains
+        // "AI Sales", which is what these tests use to isolate a single matching job.
+        const permissive = compileTitlePatterns({
+            titleIncludePatterns: ['account executive'], titleExcludePatterns: [], excludeSeniorityPatterns: [],
+        });
+        const strict = compileTitlePatterns({
+            titleIncludePatterns: ['ai sales'], titleExcludePatterns: [], excludeSeniorityPatterns: [],
+        });
+
+        it('stores only jobs matching the title filter, and counts the rest as skipped', async () => {
+            const db = new FakeDb();
+            db.addCompany({ id: 'c1', ats: 'GREENHOUSE', token: 'stripe' });
+            routeFetches([mockGreenhouse('stripe')]);
+
+            const result = await runIngest({ db, titleFilter: strict });
+
+            expect(db.jobs).toHaveLength(1);
+            expect(db.jobs[0].title).toMatch(/AI Sales/i);
+            expect(result.jobsNew).toBe(1);
+            expect(result.jobsSkipped).toBe(greenhouseFixture.jobs.length - 1);
+        });
+
+        it('stores every job unfiltered when no titleFilter is given', async () => {
+            const db = new FakeDb();
+            db.addCompany({ id: 'c1', ats: 'GREENHOUSE', token: 'stripe' });
+            routeFetches([mockGreenhouse('stripe')]);
+
+            const result = await runIngest({ db }); // no titleFilter
+
+            expect(db.jobs).toHaveLength(greenhouseFixture.jobs.length);
+            expect(result.jobsSkipped).toBe(0);
+        });
+
+        it('hides (never deletes) a previously-stored job that no longer matches a stricter filter', async () => {
+            const db = new FakeDb();
+            db.addCompany({ id: 'c1', ats: 'GREENHOUSE', token: 'stripe' });
+            routeFetches([mockGreenhouse('stripe')]);
+
+            await runIngest({ db, titleFilter: permissive });
+            expect(db.jobs).toHaveLength(greenhouseFixture.jobs.length);
+
+            const result = await runIngest({ db, titleFilter: strict });
+
+            expect(db.jobs).toHaveLength(greenhouseFixture.jobs.length); // nothing removed
+            expect(db.jobs.filter(j => !j.filteredOut).map(j => j.title)).toEqual([
+                expect.stringMatching(/AI Sales/i),
+            ]);
+            expect(result.jobsFilteredOut).toBe(greenhouseFixture.jobs.length - 1);
+        });
+
+        it('keeps review status, LLM score, and applications on a hidden job', async () => {
+            const db = new FakeDb();
+            db.addCompany({ id: 'c1', ats: 'GREENHOUSE', token: 'stripe' });
+            routeFetches([mockGreenhouse('stripe')]);
+            await runIngest({ db, titleFilter: permissive, resumeKeywords: ['python'] });
+
+            const target = db.jobs.find(j => !/AI Sales/i.test(j.title as string))!;
+            const review = db.jobReviews.find(r => r.jobId === target.id)!;
+            review.status = 'APPLIED';
+            review.score = 88;
+            db.applicationCountByJobId.set(target.id, 1);
+
+            await runIngest({ db, titleFilter: strict, resumeKeywords: ['python'] });
+
+            const after = db.jobs.find(j => j.id === target.id)!;
+            expect(after.filteredOut).toBe(true);
+            expect(db.jobReviews.find(r => r.jobId === target.id)).toMatchObject({ status: 'APPLIED', score: 88 });
+            expect(db.applicationCountByJobId.get(target.id)).toBe(1);
+        });
+
+        it('un-hides a job once the filter matches it again', async () => {
+            const db = new FakeDb();
+            db.addCompany({ id: 'c1', ats: 'GREENHOUSE', token: 'stripe' });
+            routeFetches([mockGreenhouse('stripe')]);
+
+            await runIngest({ db, titleFilter: permissive });
+            await runIngest({ db, titleFilter: strict });
+            const result = await runIngest({ db, titleFilter: permissive });
+
+            expect(db.jobs.every(j => !j.filteredOut)).toBe(true);
+            expect(result.jobsFilteredOut).toBe(0);
+            expect(result.jobsNew).toBe(0); // same rows, not re-created
+        });
+
+        it('does not re-count an already-hidden job on the next scan', async () => {
+            const db = new FakeDb();
+            db.addCompany({ id: 'c1', ats: 'GREENHOUSE', token: 'stripe' });
+            routeFetches([mockGreenhouse('stripe')]);
+
+            await runIngest({ db, titleFilter: permissive });
+            await runIngest({ db, titleFilter: strict });
+            const second = await runIngest({ db, titleFilter: strict });
+
+            expect(second.jobsFilteredOut).toBe(0);
+        });
+
+        it('closes (never deletes) jobs that disappear from the feed, even hidden or scored ones', async () => {
+            const db = new FakeDb();
+            db.addCompany({ id: 'c1', ats: 'GREENHOUSE', token: 'stripe' });
+            routeFetches([mockGreenhouse('stripe')]);
+            await runIngest({ db, titleFilter: permissive });
+            const countBefore = db.jobs.length;
+            db.jobReviews[0].score = 70;
+
+            routeFetches([mockGreenhouse('stripe', { ...greenhouseFixture, jobs: [] })]);
+            const result = await runIngest({ db, titleFilter: strict });
+
+            expect(db.jobs).toHaveLength(countBefore);
+            expect(db.jobs.every(j => j.closedAt instanceof Date)).toBe(true);
+            expect(result.jobsClosed).toBe(countBefore);
+            expect(db.jobReviews[0].score).toBe(70);
         });
     });
 });

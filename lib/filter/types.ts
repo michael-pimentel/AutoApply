@@ -19,6 +19,7 @@ export interface FilterPrefsInput {
     titleExcludePatterns: string[];
     excludeSeniorityPatterns: string[];
     locationAllow: string[];
+    usOnly: boolean;
     remoteOnly: boolean;
     maxAgeDays: number;
     minSalary: number | null;

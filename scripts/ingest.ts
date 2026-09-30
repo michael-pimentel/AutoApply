@@ -5,18 +5,21 @@
  */
 import 'dotenv/config';
 import { db } from '../lib/db/db';
-import { runIngest, getResumeKeywordsForIngest } from '../lib/ingest';
+import { runIngest, getResumeKeywordsForIngest, getTitleFilterForIngest } from '../lib/ingest';
 
 async function main() {
     console.log('Running ingest...\n');
     const resumeKeywords = await getResumeKeywordsForIngest();
-    const summary = await runIngest({ resumeKeywords });
+    const titleFilter = await getTitleFilterForIngest();
+    const summary = await runIngest({ resumeKeywords, titleFilter });
 
     console.log('=== Ingest summary ===');
     console.log(`Companies polled:       ${summary.companiesPolled}`);
     console.log(`Jobs new:               ${summary.jobsNew}`);
     console.log(`Jobs updated:           ${summary.jobsUpdated}`);
     console.log(`Jobs closed:            ${summary.jobsClosed}`);
+    console.log(`Jobs skipped (no match):${summary.jobsSkipped}`);
+    console.log(`Jobs hidden (no match): ${summary.jobsFilteredOut}`);
     console.log(`Companies failed:       ${summary.companiesFailed}`);
     console.log(`Companies deactivated:  ${summary.companiesDeactivated}`);
 

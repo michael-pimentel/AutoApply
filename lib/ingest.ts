@@ -3,6 +3,8 @@ import { db as defaultDb } from './db/db';
 import { fetchJobs, pLimit } from './ats';
 import { computeHeuristicScore, extractResumeKeywords } from './filter/heuristic';
 import { getResumeText } from './scoring/get-resume-text';
+import { compileTitlePatterns, titleMatchesFilter, type CompiledTitlePatterns } from './filter/stage1';
+import { DEFAULT_FILTER_PREFS } from './filter/defaults';
 
 const CONCURRENCY = 5;
 const MAX_CONSECUTIVE_FAILURES = 3;
@@ -24,11 +26,33 @@ export async function getResumeKeywordsForIngest(): Promise<string[]> {
     }
 }
 
+/**
+ * Compiles the (single) user's current title include/exclude patterns into ingest-time
+ * matchers -- so the database only ever stores jobs the user actually wants to see,
+ * instead of every open role from every seeded company. Falls back to the built-in
+ * defaults if there's no user/prefs row yet, and to a permissive "match everything"
+ * filter only if that somehow also fails (ingest should never hard-fail over this).
+ */
+export async function getTitleFilterForIngest(): Promise<CompiledTitlePatterns> {
+    try {
+        const user = await defaultDb.user.findFirst();
+        const prefs = user ? await defaultDb.userFilterPrefs.findUnique({ where: { userId: user.id } }) : null;
+        return compileTitlePatterns(prefs ?? DEFAULT_FILTER_PREFS);
+    } catch {
+        return { includeRe: [/./], excludeRe: [] };
+    }
+}
+
 export interface IngestSummary {
     companiesPolled: number;
     jobsNew: number;
     jobsUpdated: number;
     jobsClosed: number;
+    /** Fetched from the ATS but never stored because the title didn't match the filter. */
+    jobsSkipped: number;
+    /** Previously stored, now hidden (filteredOut = true) because it no longer matches
+     *  the (possibly since changed) title filter. Hidden, never deleted. */
+    jobsFilteredOut: number;
     companiesFailed: number;
     companiesDeactivated: number;
     errors: Array<{ company: string; ats: AtsProvider; token: string; message: string }>;
@@ -38,6 +62,10 @@ export interface IngestSummary {
  * The slice of PrismaClient runIngest actually touches. Letting tests inject an
  * in-memory fake here is what makes the idempotency/close-on-failure guarantees
  * below testable without hitting the real database.
+ *
+ * There is deliberately no job.delete here: ingest never removes a job row. Jobs
+ * missing from a feed get closedAt; jobs failing the title filter get filteredOut.
+ * Either way the row -- and its review, LLM score, and applications -- survives.
  */
 export interface IngestDb {
     company: {
@@ -48,7 +76,10 @@ export interface IngestDb {
         update(args: { where: { id: string }; data: Partial<Company> }): Promise<unknown>;
     };
     job: {
-        findMany(args: { where: { companyId: string }; select: { externalId: true } }): Promise<Array<{ externalId: string }>>;
+        findMany(args: {
+            where: { companyId: string };
+            select: { id: true; externalId: true; filteredOut: true };
+        }): Promise<Array<{ id: string; externalId: string; filteredOut: boolean }>>;
         upsert(args: {
             where: { companyId_externalId: { companyId: string; externalId: string } };
             create: Record<string, unknown>;
@@ -58,6 +89,7 @@ export interface IngestDb {
             where: { companyId: string; externalId: { notIn: string[] }; closedAt: null };
             data: { closedAt: Date };
         }): Promise<{ count: number }>;
+        update(args: { where: { id: string }; data: { filteredOut: boolean } }): Promise<unknown>;
     };
     jobReview: {
         upsert(args: {
@@ -68,7 +100,13 @@ export interface IngestDb {
     };
 }
 
-async function pollCompany(db: IngestDb, company: Company, resumeKeywords: string[], summary: IngestSummary): Promise<void> {
+async function pollCompany(
+    db: IngestDb,
+    company: Company,
+    resumeKeywords: string[],
+    titleFilter: CompiledTitlePatterns | undefined,
+    summary: IngestSummary
+): Promise<void> {
     let jobs;
     try {
         jobs = await fetchJobs({ ats: company.ats, token: company.token });
@@ -92,11 +130,30 @@ async function pollCompany(db: IngestDb, company: Company, resumeKeywords: strin
         return;
     }
 
-    const existing = await db.job.findMany({ where: { companyId: company.id }, select: { externalId: true } });
-    const existingIds = new Set(existing.map(j => j.externalId));
+    const existing = await db.job.findMany({
+        where: { companyId: company.id },
+        select: { id: true, externalId: true, filteredOut: true },
+    });
+    const existingByExternalId = new Map(existing.map(j => [j.externalId, j]));
 
     for (const job of jobs) {
-        if (existingIds.has(job.externalId)) summary.jobsUpdated++;
+        const matches = !titleFilter || titleMatchesFilter(job.title, titleFilter);
+
+        if (!matches) {
+            // A new non-matching job is simply not stored. One already stored from before
+            // the filter changed is hidden, not deleted -- the next scan un-hides it if the
+            // filter widens again.
+            const existingJob = existingByExternalId.get(job.externalId);
+            if (!existingJob) {
+                summary.jobsSkipped++;
+            } else if (!existingJob.filteredOut) {
+                await db.job.update({ where: { id: existingJob.id }, data: { filteredOut: true } });
+                summary.jobsFilteredOut++;
+            }
+            continue;
+        }
+
+        if (existingByExternalId.has(job.externalId)) summary.jobsUpdated++;
         else summary.jobsNew++;
 
         const fields = {
@@ -116,9 +173,10 @@ async function pollCompany(db: IngestDb, company: Company, resumeKeywords: strin
         const upserted = await db.job.upsert({
             where: { companyId_externalId: { companyId: company.id, externalId: job.externalId } },
             create: { companyId: company.id, externalId: job.externalId, ...fields },
-            // Re-appearing after being closed means it's open again -- un-close it.
-            // firstSeenAt and the JobReview relation are never touched here.
-            update: { ...fields, closedAt: null },
+            // Re-appearing after being closed means it's open again -- un-close it, and
+            // matching the filter again un-hides it. firstSeenAt and the JobReview
+            // relation are never touched here.
+            update: { ...fields, closedAt: null, filteredOut: false },
         });
 
         // Heuristic scoring happens HERE, at ingest time, not lazily when someone loads
@@ -154,11 +212,16 @@ export interface RunIngestOptions {
     /** Pre-extracted resume keywords (see lib/filter/heuristic.ts) for scoring new/updated
      *  jobs as they're ingested. Omit (or pass []) to skip heuristic scoring entirely. */
     resumeKeywords?: string[];
+    /** Compiled title include/exclude patterns (see getTitleFilterForIngest). Omit to
+     *  store every fetched job unfiltered -- used by tests that don't care about title
+     *  matching so their generic fixture titles don't need to be engineering roles. */
+    titleFilter?: CompiledTitlePatterns;
 }
 
 export async function runIngest(options: RunIngestOptions = {}): Promise<IngestSummary> {
     const db = options.db ?? (defaultDb as unknown as IngestDb);
     const resumeKeywords = options.resumeKeywords ?? [];
+    const titleFilter = options.titleFilter;
 
     const companies = await db.company.findMany({
         where: { active: true },
@@ -170,6 +233,8 @@ export async function runIngest(options: RunIngestOptions = {}): Promise<IngestS
         jobsNew: 0,
         jobsUpdated: 0,
         jobsClosed: 0,
+        jobsSkipped: 0,
+        jobsFilteredOut: 0,
         companiesFailed: 0,
         companiesDeactivated: 0,
         errors: [],
@@ -177,7 +242,7 @@ export async function runIngest(options: RunIngestOptions = {}): Promise<IngestS
 
     // Each company's poll is wrapped in its own try/catch inside pollCompany, so one
     // slow/broken company can never abort the rest of the run.
-    const tasks = companies.map(company => () => pollCompany(db, company, resumeKeywords, summary));
+    const tasks = companies.map(company => () => pollCompany(db, company, resumeKeywords, titleFilter, summary));
     await pLimit(CONCURRENCY, tasks);
 
     return summary;
