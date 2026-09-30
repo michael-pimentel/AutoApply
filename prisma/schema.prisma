@@ -47,23 +47,67 @@ model User {
 model UserProfile {
   id        String   @id @default(cuid())
   userId    String   @unique
-  firstName String?
-  lastName  String?
-  email     String?
-  phone     String?
-  linkedin  String?
-  portfolio String?
-  github    String?
-  location  String?
-  // Internship-specific fields
+
+  // Identity & contact
+  firstName        String?
+  lastName         String?
+  preferredName    String?
+  pronouns         String?
+  email            String?
+  phoneCountryCode String?   // e.g. "+1"
+  phone            String?
+  linkedin         String?
+  github           String?
+  portfolio        String?
+  twitterUrl       String?
+  otherUrl         String?
+
+  // Location
+  location   String?   // free text as you'd write it, e.g. "San Jose, CA"
+  city       String?
+  state      String?
+  country    String?
+  postalCode String?
+
+  // Education
   university          String?
+  degree              String?   // e.g. "Bachelor of Science"
   major               String?
+  gpa                 String?
+  educationStartMonth String?
+  educationStartYear  String?
   graduationMonth     String?   // e.g. "May"
   graduationYear      String?   // e.g. "2027"
-  gpa                 String?   // optional
-  workAuthorization   String?   // "US Citizen", "Green Card", "OPT/CPT", "H1B Sponsor Needed", "Other"
-  requireSponsorship  String?   // "Yes" or "No"
-  applicationData     String?   // JSON string for common application answers
+
+  // Experience (primaryRole/topSkills/experienceSummary were the applicationData JSON blob)
+  currentCompany    String?
+  currentTitle      String?
+  yearsOfExperience String?
+  primaryRole       String?
+  topSkills         String?
+  experienceSummary String?   @db.Text
+
+  // Work authorization
+  workAuthorization  String?   // "US Citizen", "US Permanent Resident", "OPT/CPT", "H1B Sponsor Needed", "Other"
+  requireSponsorship String?   // "Yes" or "No"
+  over18             String?   // "Yes" or "No"
+  securityClearance  String?
+
+  // Logistics
+  earliestStartDate  DateTime? @db.Date
+  internshipTerm     String?   // e.g. "Summer 2027"
+  willingToRelocate  String?   // "Yes" or "No"
+  workModePreference String?   // "Any", "Remote", "Hybrid", "Onsite"
+  desiredSalary      String?
+  referralSource     String?   // default answer for "How did you hear about us?"
+
+  // Voluntary self-identification. Filled only from these values, never LLM-drafted.
+  gender           String   @default("Decline to self-identify")
+  hispanicLatino   String   @default("Decline to self-identify")
+  race             String   @default("Decline to self-identify")
+  veteranStatus    String   @default("Decline to self-identify")
+  disabilityStatus String   @default("Decline to self-identify")
+
   updatedAt DateTime @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
