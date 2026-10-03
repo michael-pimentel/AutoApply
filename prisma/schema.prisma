@@ -272,3 +272,15 @@ model AnswerBank {
 
   @@unique([userId, normalizedKey])
 }
+
+// Fixed-window attempt counters for the unauthenticated auth endpoints (login,
+// forgot-password). key is "<rule>:<sha256 of the client id>"; rows from old windows
+// are pruned whenever a new window starts. See lib/auth/rate-limit.ts.
+model RateLimit {
+  key         String
+  windowStart DateTime
+  count       Int      @default(0)
+
+  @@id([key, windowStart])
+  @@index([windowStart])
+}

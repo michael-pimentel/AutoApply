@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { db } from '@/lib/db/db';
 import { generateResetToken, RESET_TOKEN_TTL_MS } from '@/lib/auth/reset-token';
 import { sendPasswordResetEmail } from '@/lib/auth/email';
+import { clientIp, consumeRateLimits, RULES, tooManyRequests } from '@/lib/auth/rate-limit';
 
 const forgotPasswordSchema = z.object({
     email: z.string().email('Invalid email address'),
@@ -17,6 +18,16 @@ export async function POST(request: NextRequest) {
         }
 
         const { email } = validation.data;
+
+        // Limited per email and per IP alike whether or not the account exists, so a 429
+        // says nothing about which emails are registered.
+        const ip = clientIp(request.headers);
+        const limit = await consumeRateLimits([
+            { rule: RULES.forgotPerEmail, id: email },
+            { rule: RULES.forgotPerIp, id: ip },
+        ]);
+        if (!limit.allowed) return tooManyRequests(limit.retryAfterSeconds);
+
         const user = await db.user.findUnique({ where: { email } });
 
         // Always return the same response whether or not the account exists,

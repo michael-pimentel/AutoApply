@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db/db';
 import { verifyPassword } from '@/lib/auth/password';
 import { createSession } from '@/lib/auth/session';
+import { clientIp, consumeRateLimits, RULES, tooManyRequests } from '@/lib/auth/rate-limit';
 import { z } from 'zod';
 
 const loginSchema = z.object({
@@ -22,6 +23,13 @@ export async function POST(request: NextRequest) {
         }
 
         const { email, password } = validation.data;
+
+        const ip = clientIp(request.headers);
+        const limit = await consumeRateLimits([
+            { rule: RULES.loginPerIpAndEmail, id: `${ip}|${email}` },
+            { rule: RULES.loginPerIp, id: ip },
+        ]);
+        if (!limit.allowed) return tooManyRequests(limit.retryAfterSeconds);
 
         const user = await db.user.findUnique({
             where: { email },
