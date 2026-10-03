@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { NextRequest, NextResponse, after } from 'next/server';
 import { z } from 'zod';
 import { db } from '@/lib/db/db';
 import { generateResetToken, RESET_TOKEN_TTL_MS } from '@/lib/auth/reset-token';
@@ -8,6 +8,26 @@ import { clientIp, consumeRateLimits, RULES, tooManyRequests } from '@/lib/auth/
 const forgotPasswordSchema = z.object({
     email: z.string().email('Invalid email address'),
 });
+
+const GENERIC_MESSAGE = 'If that email is registered, a reset link has been sent.';
+
+async function issueResetLink(email: string): Promise<void> {
+    const user = await db.user.findUnique({ where: { email } });
+    if (!user) return;
+
+    const { rawToken, tokenHash } = generateResetToken();
+    await db.user.update({
+        where: { id: user.id },
+        data: {
+            resetTokenHash: tokenHash,
+            resetTokenExpiresAt: new Date(Date.now() + RESET_TOKEN_TTL_MS),
+        },
+    });
+
+    const baseUrl = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000';
+    const resetUrl = `${baseUrl}/auth/reset-password?token=${rawToken}`;
+    await sendPasswordResetEmail(email, resetUrl);
+}
 
 export async function POST(request: NextRequest) {
     try {
@@ -28,29 +48,20 @@ export async function POST(request: NextRequest) {
         ]);
         if (!limit.allowed) return tooManyRequests(limit.retryAfterSeconds);
 
-        const user = await db.user.findUnique({ where: { email } });
+        // The account lookup and the email run after the response is sent, so a
+        // registered and an unregistered email get the same response in the same time,
+        // and a failed send (e.g. a Resend error) is only logged, never returned.
+        after(async () => {
+            try {
+                await issueResetLink(email);
+            } catch (error) {
+                console.error('Forgot-password email failed:', error);
+            }
+        });
 
-        // Always return the same response whether or not the account exists,
-        // so this endpoint can't be used to enumerate registered emails.
-        if (user) {
-            const { rawToken, tokenHash } = generateResetToken();
-            await db.user.update({
-                where: { id: user.id },
-                data: {
-                    resetTokenHash: tokenHash,
-                    resetTokenExpiresAt: new Date(Date.now() + RESET_TOKEN_TTL_MS),
-                },
-            });
-
-            const baseUrl = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000';
-            const resetUrl = `${baseUrl}/auth/reset-password?token=${rawToken}`;
-            await sendPasswordResetEmail(email, resetUrl);
-        }
-
-        return NextResponse.json({ success: true, message: 'If that email is registered, a reset link has been sent.' });
+        return NextResponse.json({ success: true, message: GENERIC_MESSAGE });
     } catch (error) {
         console.error('Forgot-password error:', error);
-        const msg = error instanceof Error ? error.message : 'Internal server error';
-        return NextResponse.json({ error: msg }, { status: 500 });
+        return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
     }
 }
