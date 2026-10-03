@@ -5,7 +5,7 @@ const nextConfig = {
             bodySizeLimit: '10mb',
         },
     },
-    serverExternalPackages: ['pdf-parse', 'mammoth'],
+    serverExternalPackages: ['mammoth'],
     images: {
         remotePatterns: [
             {

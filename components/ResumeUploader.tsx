@@ -26,10 +26,12 @@ export default function ResumeUploader() {
                 body: formData,
             });
 
+            const data = await res.json();
             if (!res.ok) {
-                const data = await res.json();
                 throw new Error(data.error || 'Upload failed');
             }
+            // Uploaded, but with no extractable text (e.g. a scanned PDF).
+            if (data.warning) setError(data.warning);
 
             router.refresh();
         } catch (err: any) {

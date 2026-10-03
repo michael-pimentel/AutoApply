@@ -120,6 +120,9 @@ model Resume {
   userId    String
   filename  String
   content   String   // Base64 encoded file content
+  // Plain text extracted once (at upload, or on first read for older rows) so scoring,
+  // ingest, and the extension never parse the PDF/DOCX on the request path.
+  textContent String? @db.Text
   isBase    Boolean  @default(false)
   createdAt DateTime @default(now())
 

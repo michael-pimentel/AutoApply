@@ -1,20 +1,19 @@
-// Extract plain text from a base64-encoded PDF or DOCX resume
-// pdf-parse v2 API: new PDFParse({ data: buffer }).getText() → { text: string }
+// Extract plain text from a base64-encoded PDF or DOCX resume.
+//
+// PDFs go through unpdf: a serverless build of pdf.js with no worker thread and no
+// browser globals (DOMMatrix etc.), which is what broke pdf-parse on Vercel.
 
 export async function extractResumeText(base64Content: string, filename: string): Promise<string> {
     const buffer = Buffer.from(base64Content, 'base64');
     const lower = filename.toLowerCase();
 
     if (lower.endsWith('.pdf')) {
-        // pdf-parse v2 is CJS — require() is reliable, serverExternalPackages keeps it out of the bundle
-        // eslint-disable-next-line @typescript-eslint/no-require-imports
-        const { PDFParse } = require('pdf-parse');
-        const parser = new PDFParse({ data: buffer });
-        const result = await parser.getText();
-        await parser.destroy?.();
-        const text = result?.text?.trim() ?? '';
-        if (!text) throw new Error('pdf-parse returned empty text — PDF may be image-only or encrypted');
-        return text;
+        const { extractText, getDocumentProxy } = await import('unpdf');
+        const pdf = await getDocumentProxy(new Uint8Array(buffer));
+        const { text } = await extractText(pdf, { mergePages: true });
+        const trimmed = text.trim();
+        if (!trimmed) throw new Error('No text found in the PDF — it may be image-only (scanned) or encrypted');
+        return trimmed;
     }
 
     if (lower.endsWith('.docx')) {

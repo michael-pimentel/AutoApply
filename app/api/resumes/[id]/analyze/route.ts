@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db/db';
 import { requireAuth } from '@/lib/auth/session';
-import { extractResumeText } from '@/lib/llm/extract-resume-text';
+import { textOfResume } from '@/lib/scoring/get-resume-text';
 import { analyzeResumeGeneral } from '@/lib/llm/resume-analyzer';
 
 export async function POST(
@@ -12,13 +12,16 @@ export async function POST(
         const session = await requireAuth();
         const { id } = await params;
 
-        const resume = await db.resume.findUnique({ where: { id } });
+        const resume = await db.resume.findUnique({
+            where: { id },
+            select: { id: true, userId: true, filename: true, textContent: true },
+        });
 
         if (!resume || resume.userId !== session.userId) {
             return NextResponse.json({ error: 'Not found' }, { status: 404 });
         }
 
-        const resumeText = await extractResumeText(resume.content, resume.filename);
+        const resumeText = await textOfResume(resume);
 
         if (!resumeText || resumeText.length < 50) {
             return NextResponse.json({ error: 'Could not extract text from resume — is it a scanned image?' }, { status: 400 });

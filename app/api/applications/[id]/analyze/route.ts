@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db/db';
 import { requireAuth } from '@/lib/auth/session';
-import { extractResumeText } from '@/lib/llm/extract-resume-text';
+import { textOfResume } from '@/lib/scoring/get-resume-text';
 import { analyzeResumeForJob } from '@/lib/llm/resume-analyzer';
 
 export async function POST(
@@ -27,13 +27,14 @@ export async function POST(
 
         const resume = await db.resume.findFirst({
             where: { userId: session.userId, isBase: true },
+            select: { id: true, filename: true, textContent: true },
         });
 
         if (!resume) {
             return NextResponse.json({ error: 'No base resume found' }, { status: 400 });
         }
 
-        const resumeText = await extractResumeText(resume.content, resume.filename);
+        const resumeText = await textOfResume(resume);
 
         if (!resumeText || resumeText.length < 50) {
             return NextResponse.json({ error: 'Could not extract text from resume' }, { status: 400 });
