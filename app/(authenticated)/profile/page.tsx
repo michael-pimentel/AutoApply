@@ -42,65 +42,13 @@ export default async function ProfilePage() {
         revalidatePath('/profile');
     }
 
-    async function seedFakeProfile() {
-        'use server';
-        const session = await getSession();
-        if (!session) return;
-
-        // Voluntary self-ID fields are deliberately left out -- they keep their
-        // "Decline to self-identify" defaults.
-        const fakeData = {
-            firstName: 'Alex',
-            lastName: 'Startup',
-            email: 'alex.dev@example.com',
-            phoneCountryCode: '+1',
-            phone: '(555) 012-3456',
-            linkedin: 'linkedin.com/in/alexstartup',
-            portfolio: 'alexstartup.dev',
-            github: 'github.com/alexstartup',
-            location: 'San Francisco, CA',
-            city: 'San Francisco',
-            state: 'CA',
-            country: 'United States',
-            university: 'University of California, Berkeley',
-            degree: 'Bachelor of Science',
-            major: 'Computer Science',
-            graduationMonth: 'May',
-            graduationYear: '2027',
-            gpa: '3.8',
-            workAuthorization: 'US Citizen',
-            requireSponsorship: 'No',
-            over18: 'Yes',
-            primaryRole: 'Software Engineer Intern',
-            topSkills: 'React, TypeScript, Node.js, Python, PostgreSQL',
-            experienceSummary: '2 years of experience building web apps. Strong background in full-stack development with React and Node.js.',
-        };
-
-        await db.userProfile.upsert({
-            where: { userId: session.userId },
-            create: { ...fakeData, userId: session.userId },
-            update: fakeData,
-        });
-
-        revalidatePath('/profile');
-    }
-
     const startDate = profile?.earliestStartDate ? profile.earliestStartDate.toISOString().slice(0, 10) : '';
 
     return (
         <div className="max-w-2xl mx-auto space-y-8 pb-10">
-            <div className="flex justify-between items-center text-left">
-                <div>
-                    <h1 className="text-3xl font-bold">Professional Profile</h1>
-                    <p className="text-zinc-500 mt-1 text-sm">Used for autofilling applications, cover letter generation, and job fit scoring.</p>
-                </div>
-                <div className="flex gap-4">
-                    <form action={seedFakeProfile}>
-                        <button type="submit" className="text-sm text-[#e4a820] hover:text-[#f0b830] font-medium whitespace-nowrap transition-colors">
-                            Seed Fake Profile
-                        </button>
-                    </form>
-                </div>
+            <div className="text-left">
+                <h1 className="text-3xl font-bold">Professional Profile</h1>
+                <p className="text-zinc-500 mt-1 text-sm">Used for autofilling applications, cover letter generation, and job fit scoring.</p>
             </div>
 
             <form action={updateProfile} className="space-y-6">
