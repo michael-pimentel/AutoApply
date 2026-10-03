@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db/db';
 import { requireAuth } from '@/lib/auth/session';
+import { contentDisposition } from '@/lib/http/content-disposition';
 
 export async function GET(
     request: NextRequest,
@@ -24,7 +25,7 @@ export async function GET(
             : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
         // Use inline disposition for PDF viewing in browser; attachment for download / DOCX
-        const disposition = (inline && isPdf) ? 'inline' : `attachment; filename="${resume.filename}"`;
+        const disposition = contentDisposition(inline && isPdf ? 'inline' : 'attachment', resume.filename);
 
         return new NextResponse(buffer, {
             headers: {
