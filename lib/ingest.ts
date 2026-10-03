@@ -81,6 +81,7 @@ export interface IngestDb {
             where: { companyId_externalId: { companyId: string; externalId: string } };
             create: Record<string, unknown>;
             update: Record<string, unknown>;
+            select: { id: true };
         }): Promise<{ id: string }>;
         updateMany(args: {
             where: { companyId: string; externalId: { notIn: string[] }; closedAt: null };
@@ -174,6 +175,10 @@ async function pollCompany(
             // matching the filter again un-hides it. firstSeenAt and the JobReview
             // relation are never touched here.
             update: { ...fields, closedAt: null, filteredOut: false },
+            // Only the id is used. Without a select Prisma returns the whole row, including
+            // both description columns -- ~14 KB per job, every job, every run, all of it
+            // counted against the hosted database's monthly egress.
+            select: { id: true },
         });
 
         // Heuristic scoring happens HERE, at ingest time, not lazily when someone loads

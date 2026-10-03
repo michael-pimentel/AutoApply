@@ -165,6 +165,18 @@ describe('runIngest', () => {
         expect(second.jobsUpdated).toBe(greenhouseFixture.jobs.length);
     });
 
+    it('asks for only the id back from each job upsert, not the whole row', async () => {
+        const db = new FakeDb();
+        db.addCompany({ id: 'c1', ats: 'GREENHOUSE', token: 'stripe' });
+        routeFetches([mockGreenhouse('stripe')]);
+        const upsert = vi.spyOn(db.job, 'upsert');
+
+        await runIngest({ db });
+
+        expect(upsert).toHaveBeenCalled();
+        for (const [args] of upsert.mock.calls) expect(args).toMatchObject({ select: { id: true } });
+    });
+
     it('closes jobs absent from a successful fetch, and only those jobs', async () => {
         const db = new FakeDb();
         db.addCompany({ id: 'c1', ats: 'GREENHOUSE', token: 'stripe' });

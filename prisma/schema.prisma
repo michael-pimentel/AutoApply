@@ -6,8 +6,12 @@ generator client {
 }
 
 datasource db {
-  provider = "postgresql"
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  // Pooled connection for the app (Neon's "-pooler" host in production).
+  url       = env("DATABASE_URL")
+  // Direct, non-pooled connection, used only by `prisma migrate`. Locally both point
+  // at the same Docker Postgres.
+  directUrl = env("DIRECT_URL")
 }
 
 enum AtsProvider {
