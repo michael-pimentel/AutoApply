@@ -1,0 +1,42 @@
+# Second daily ingest run. Vercel's Hobby plan allows one cron per day, so Vercel
+# triggers /api/ingest at ~13:00 UTC (vercel.json) and this workflow runs ingest
+# directly against the database at ~01:00 UTC -- about 6am and 6pm Pacific.
+# Running here rather than calling the deployed endpoint avoids Vercel's function
+# time limit. Ingest is idempotent, so an overlapping run only repeats work.
+#
+# Required repository secrets: DATABASE_URL (Neon pooled connection string), OWNER_EMAIL.
+# Note: GitHub disables scheduled workflows after 60 days with no commits to the repo;
+# re-enable from the Actions tab if that happens.
+name: Ingest
+
+on:
+  schedule:
+    - cron: '0 1 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: ingest
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  ingest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      # postinstall runs `prisma generate`
+      - run: npm ci
+
+      - run: npm run ingest
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          OWNER_EMAIL: ${{ secrets.OWNER_EMAIL }}
