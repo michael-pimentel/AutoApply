@@ -5,21 +5,22 @@ import { computeHeuristicScore, extractResumeKeywords } from './filter/heuristic
 import { getResumeText } from './scoring/get-resume-text';
 import { compileTitlePatterns, titleMatchesFilter, type CompiledTitlePatterns } from './filter/stage1';
 import { DEFAULT_FILTER_PREFS } from './filter/defaults';
+import { getOwnerUser } from './auth/owner';
 
 const CONCURRENCY = 5;
 const MAX_CONSECUTIVE_FAILURES = 3;
 
 /**
- * Best-effort resume keywords for the (single) user, for ingest-time heuristic
- * scoring. Falls back to [] if there's no user/resume yet -- ingest should never
- * fail just because a resume hasn't been uploaded; jobs just score conservatively
- * (target-role-title signal only) until one exists.
+ * Best-effort resume keywords for the owner (OWNER_EMAIL), for ingest-time heuristic
+ * scoring. Falls back to [] if there's no resume yet -- ingest should never fail just
+ * because a resume hasn't been uploaded; jobs just score conservatively (target-role-
+ * title signal only) until one exists. A missing owner DOES throw: that's a
+ * misconfigured deploy, not a missing resume.
  */
 export async function getResumeKeywordsForIngest(): Promise<string[]> {
+    const owner = await getOwnerUser();
     try {
-        const user = await defaultDb.user.findFirst();
-        if (!user) return [];
-        const resumeText = await getResumeText(user.id);
+        const resumeText = await getResumeText(owner.id);
         return extractResumeKeywords(resumeText);
     } catch {
         return [];
@@ -27,20 +28,16 @@ export async function getResumeKeywordsForIngest(): Promise<string[]> {
 }
 
 /**
- * Compiles the (single) user's current title include/exclude patterns into ingest-time
- * matchers -- so the database only ever stores jobs the user actually wants to see,
+ * Compiles the owner's current title include/exclude patterns into ingest-time
+ * matchers -- so the database only ever stores jobs the owner actually wants to see,
  * instead of every open role from every seeded company. Falls back to the built-in
- * defaults if there's no user/prefs row yet, and to a permissive "match everything"
- * filter only if that somehow also fails (ingest should never hard-fail over this).
+ * defaults if the owner has no prefs row yet. Throws (rather than ingesting
+ * unfiltered) if the owner can't be resolved.
  */
 export async function getTitleFilterForIngest(): Promise<CompiledTitlePatterns> {
-    try {
-        const user = await defaultDb.user.findFirst();
-        const prefs = user ? await defaultDb.userFilterPrefs.findUnique({ where: { userId: user.id } }) : null;
-        return compileTitlePatterns(prefs ?? DEFAULT_FILTER_PREFS);
-    } catch {
-        return { includeRe: [/./], excludeRe: [] };
-    }
+    const owner = await getOwnerUser();
+    const prefs = await defaultDb.userFilterPrefs.findUnique({ where: { userId: owner.id } });
+    return compileTitlePatterns(prefs ?? DEFAULT_FILTER_PREFS);
 }
 
 export interface IngestSummary {

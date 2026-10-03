@@ -98,12 +98,6 @@ export default function LoginPage() {
                     </form>
                 </div>
 
-                <p className="text-center text-zinc-600 text-sm mt-6">
-                    Don&apos;t have an account?{' '}
-                    <Link href="/auth/signup" className="text-[#e4a820] hover:text-[#f0b830] transition-colors">
-                        Create one
-                    </Link>
-                </p>
             </div>
         </div>
     );

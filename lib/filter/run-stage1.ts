@@ -1,6 +1,7 @@
 import { db } from '../db/db';
 import { runStage1Filter } from './stage1';
 import { DEFAULT_FILTER_PREFS } from './defaults';
+import { getOwnerUser } from '../auth/owner';
 import type { FilterableJob, FunnelCounts } from './types';
 
 export interface ScorableSurvivor extends FilterableJob {
@@ -51,11 +52,11 @@ async function getOrSeedFilterPrefs(userId: string): Promise<{ prefs: typeof DEF
     return { prefs: DEFAULT_FILTER_PREFS, seeded: true };
 }
 
-/** Runs Stage 1 against the live database for the given user (defaults to the only/first user). */
+/** Runs Stage 1 against the live database for the given user (defaults to the owner, OWNER_EMAIL). */
 export async function runStage1(userId?: string): Promise<RunStage1Output> {
     const user = userId
         ? await db.user.findUniqueOrThrow({ where: { id: userId } })
-        : await db.user.findFirstOrThrow();
+        : await getOwnerUser();
 
     const { prefs, seeded } = await getOrSeedFilterPrefs(user.id);
 

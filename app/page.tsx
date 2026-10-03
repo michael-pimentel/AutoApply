@@ -14,11 +14,8 @@ export default function HomePage() {
                         <span className="text-white font-semibold tracking-tight">AutoApply</span>
                     </div>
                     <div className="flex items-center gap-3">
-                        <Link href="/auth/login" className="text-zinc-400 hover:text-white text-sm transition-colors px-3 py-1.5">
+                        <Link href="/auth/login" className="btn-primary text-sm px-4 py-2">
                             Sign in
-                        </Link>
-                        <Link href="/auth/signup" className="btn-primary text-sm px-4 py-2">
-                            Sign up
                         </Link>
                     </div>
                 </div>
@@ -42,10 +39,7 @@ export default function HomePage() {
                     </p>
 
                     <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
-                        <Link href="/auth/signup" className="btn-primary px-7 py-3 text-base font-semibold">
-                            Sign up
-                        </Link>
-                        <Link href="/auth/login" className="btn-secondary px-7 py-3 text-base">
+                        <Link href="/auth/login" className="btn-primary px-7 py-3 text-base font-semibold">
                             Sign in
                         </Link>
                     </div>

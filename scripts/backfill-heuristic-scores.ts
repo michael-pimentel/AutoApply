@@ -13,13 +13,10 @@ import { Prisma } from '@prisma/client';
 import { db } from '../lib/db/db';
 import { extractResumeKeywords, computeHeuristicScore } from '../lib/filter/heuristic';
 import { getResumeText } from '../lib/scoring/get-resume-text';
+import { getOwnerUser } from '../lib/auth/owner';
 
 async function main() {
-    const user = await db.user.findFirst();
-    if (!user) {
-        console.error('No user found -- nothing to backfill against.');
-        process.exit(1);
-    }
+    const user = await getOwnerUser();
 
     let resumeKeywords: string[] = [];
     try {

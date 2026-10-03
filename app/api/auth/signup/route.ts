@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db/db';
 import { hashPassword, validateEmail, validatePassword } from '@/lib/auth/password';
 import { createSession } from '@/lib/auth/session';
+import { isSignupEnabled } from '@/lib/auth/owner';
 import { z } from 'zod';
 
 const signupSchema = z.object({
@@ -10,6 +11,12 @@ const signupSchema = z.object({
 });
 
 export async function POST(request: NextRequest) {
+    // Single-user instance: the owner account is created once (with SIGNUP_ENABLED=true),
+    // then sign-up stays off so nobody else can get a session.
+    if (!isSignupEnabled()) {
+        return NextResponse.json({ error: 'Sign-up is disabled on this instance.' }, { status: 403 });
+    }
+
     try {
         const body = await request.json();
 
