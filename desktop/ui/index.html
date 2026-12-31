@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' https: data:; style-src 'self'">
+  <title>AutoApply</title>
+  <link rel="stylesheet" href="ui.css">
+</head>
+<body>
+  <header id="chrome">
+    <div id="tabstrip">
+      <div id="tabs"></div>
+      <button id="newtab" title="New tab (Ctrl+T)">+</button>
+    </div>
+    <div id="toolbar">
+      <button id="back" title="Back">&#8592;</button>
+      <button id="forward" title="Forward">&#8594;</button>
+      <button id="reload" title="Reload">&#8635;</button>
+      <form id="addressform"><input id="address" spellcheck="false" placeholder="Search Google or type a URL"></form>
+      <button id="jobs" class="pill" title="Open your AutoApply job list">Jobs</button>
+      <button id="togglepanel" class="pill gold" title="Show or hide the assistant (Ctrl+J)">Assistant</button>
+    </div>
+  </header>
+
+  <main id="body">
+    <div id="viewport"></div>
+
+    <aside id="panel">
+      <section id="setup" hidden>
+        <h2>Connect to AutoApply</h2>
+        <p class="muted">Run AutoApply (<code>npm run dev</code>), create an API token on its Settings page, and paste it here.</p>
+        <label>Server URL <input id="serverUrl" placeholder="http://localhost:3000"></label>
+        <label>API token <input id="token" type="password" placeholder="Paste token"></label>
+        <button id="saveSettings" class="primary">Connect</button>
+        <p id="setupStatus" class="status"></p>
+      </section>
+
+      <section id="assist" hidden>
+        <div class="row">
+          <h2>Application assistant</h2>
+          <button id="settingsBtn" class="link">Settings</button>
+        </div>
+        <p id="who" class="muted"></p>
+        <button id="scan" class="primary wide">Scan this application</button>
+        <p id="scanStatus" class="status"></p>
+
+        <div id="results" hidden>
+          <div id="groups"></div>
+          <div class="sticky">
+            <button id="fill" class="primary wide">Fill the page</button>
+            <button id="save" class="wide">Save my answers for next time</button>
+            <p class="muted small">Review everything on the page, then click Submit on the page yourself. AutoApply never submits for you.</p>
+          </div>
+        </div>
+      </section>
+    </aside>
+  </main>
+  <script src="ui.js"></script>
+</body>
+</html>
