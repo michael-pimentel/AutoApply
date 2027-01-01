@@ -76,7 +76,7 @@ describe('PATCH /api/filter-prefs keyword round trip', () => {
             titleExcludePatterns: DEFAULT_FILTER_PREFS.titleExcludePatterns,
             excludeSeniorityPatterns: DEFAULT_FILTER_PREFS.excludeSeniorityPatterns,
         });
-        expect(titleMatchesFilter('Summer 2027 Internship - Data', compiled)).toBe(true);
+        expect(titleMatchesFilter('Summer 2027 Internship - Software Engineer', compiled)).toBe(true);
         expect(titleMatchesFilter('Backend Engineer (Node.js)', compiled)).toBe(true);
         expect(titleMatchesFilter('International Tax Manager', compiled)).toBe(false);
     });

@@ -52,12 +52,14 @@ async function getOrSeedFilterPrefs(userId: string): Promise<{ prefs: typeof DEF
 }
 
 /** Runs Stage 1 against the live database for the given user (defaults to the only/first user). */
-export async function runStage1(userId?: string): Promise<RunStage1Output> {
+export async function runStage1(userId?: string, opts: { maxAgeDays?: number } = {}): Promise<RunStage1Output> {
     const user = userId
         ? await db.user.findUniqueOrThrow({ where: { id: userId } })
         : await db.user.findFirstOrThrow();
 
-    const { prefs, seeded } = await getOrSeedFilterPrefs(user.id);
+    const { prefs: storedPrefs, seeded } = await getOrSeedFilterPrefs(user.id);
+    // The triage page loads a wider window and lets the user narrow it with "Posted within".
+    const prefs = opts.maxAgeDays ? { ...storedPrefs, maxAgeDays: Math.max(storedPrefs.maxAgeDays, opts.maxAgeDays) } : storedPrefs;
 
     const blacklist = await db.companyBlacklist.findMany({
         where: { userId: user.id },

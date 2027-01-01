@@ -1,5 +1,6 @@
 import type { FilterableJob, FilterPrefsInput, Stage1Result } from './types';
 import { isUsLocation } from './location';
+import { isCsJob } from './classify';
 
 const SKIPPED_STATUSES = new Set(['SKIP', 'APPLIED']);
 
@@ -19,8 +20,13 @@ export function compileTitlePatterns(
     };
 }
 
+/** A title passes when it's an entry-level CS role (lib/filter/classify.ts) and matches none
+ *  of the user's exclude patterns. The user's include keywords only add titles the
+ *  classifier missed -- they can't let non-CS jobs through, which is how "intern"
+ *  used to admit legal, sales and civil-engineering internships. */
 export function titleMatchesFilter(title: string, compiled: CompiledTitlePatterns): boolean {
-    return compiled.includeRe.some(r => r.test(title)) && !compiled.excludeRe.some(r => r.test(title));
+    if (compiled.excludeRe.some(r => r.test(title))) return false;
+    return isCsJob(title) || compiled.includeRe.some(r => r.test(title) && !/intern|entry|junior|new grad/i.test(r.source));
 }
 
 /** Escapes regex metacharacters so a plain, user-typed keyword matches itself literally
@@ -76,10 +82,11 @@ export function runStage1Filter<T extends FilterableJob>(
 
     const total = jobs.length;
 
-    let pool = jobs.filter(j => includeRe.some(r => r.test(j.title)));
+    const compiled = { includeRe, excludeRe };
+    let pool = jobs.filter(j => titleMatchesFilter(j.title, { includeRe, excludeRe: [] }));
     const afterTitleInclude = pool.length;
 
-    pool = pool.filter(j => !excludeRe.some(r => r.test(j.title)));
+    pool = pool.filter(j => titleMatchesFilter(j.title, compiled));
     const afterTitleExclude = pool.length;
 
     pool = pool.filter(j => locationPasses(j, prefs, locationRe));

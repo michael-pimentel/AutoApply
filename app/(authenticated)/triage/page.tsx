@@ -2,9 +2,9 @@ import { db } from '@/lib/db/db';
 import { getSession } from '@/lib/auth/session';
 import { redirect } from 'next/navigation';
 import { runStage1 } from '@/lib/filter/run-stage1';
-import { patternsToKeywords } from '@/lib/filter/keywords';
 import { getResumeText } from '@/lib/scoring/get-resume-text';
 import TriageInterface, { type TriageJob } from '@/components/TriageInterface';
+import { classifyLevel, classifyRegions, classifyRole, parseSalary } from '@/lib/filter/classify';
 
 function startOfToday(): Date {
     const d = new Date();
@@ -16,13 +16,8 @@ export default async function TriagePage() {
     const session = await getSession();
     if (!session) redirect('/auth/login');
 
-    const stage1 = await runStage1(session.userId);
+    const stage1 = await runStage1(session.userId, { maxAgeDays: 30 });
 
-    // Seeded by runStage1 above if this is the first time, so this always finds a row.
-    const filterPrefs = await db.userFilterPrefs.findUnique({
-        where: { userId: session.userId },
-        select: { titleIncludePatterns: true },
-    });
 
     let resumeText = '';
     try {
@@ -48,7 +43,11 @@ export default async function TriagePage() {
     const newToday = scored.filter(j => j.firstSeenAt >= today).length;
     const remaining = scored.filter(j => (j.reviewStatus ?? 'NEW') === 'NEW').length;
 
-    const jobs: TriageJob[] = scored.map(j => ({
+    const jobs: TriageJob[] = scored.map(j => {
+        const salary = j.salaryMin != null || j.salaryMax != null
+            ? { min: j.salaryMin ?? j.salaryMax!, max: j.salaryMax ?? j.salaryMin! }
+            : parseSalary(j.descriptionText);
+        return {
         id: j.id,
         title: j.title,
         companyId: j.companyId,
@@ -65,14 +64,19 @@ export default async function TriagePage() {
         llmScore: j.reviewScore,
         llmReason: j.reviewScoreReason,
         status: j.reviewStatus ?? 'NEW',
-    }));
+        role: classifyRole(j.title) ?? 'swe',
+        level: classifyLevel(j.title),
+        regions: classifyRegions(j.location, j.remote),
+        salaryMin: salary?.min ?? null,
+        salaryMax: salary?.max ?? null,
+    };
+    });
 
     return (
         <TriageInterface
             initialJobs={jobs}
             stats={{ newToday, remaining, shortlisted, appliedThisWeek }}
             hasResume={resumeText.length > 0}
-            initialKeywords={patternsToKeywords(filterPrefs?.titleIncludePatterns ?? [])}
         />
     );
 }
