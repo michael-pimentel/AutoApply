@@ -134,10 +134,19 @@ export function sameValue(expected: string, actual: string | null, kind: string)
  */
 export function readFormValues(targets: Array<{ aa: string; kind: string; optionIds?: string[] }>): Record<string, string | null> {
     const out: Record<string, string | null> = {};
-    const q = (aa: string) => document.querySelector<HTMLElement>(`[data-aa="${aa}"]`);
+    const q = (aa: string): HTMLElement | null => {
+        const sel = `[data-aa="${aa}"]`;
+        const look = (root: Document | ShadowRoot): HTMLElement | null => {
+            const hit = root.querySelector<HTMLElement>(sel);
+            if (hit) return hit;
+            for (const e of Array.from(root.querySelectorAll('*'))) { const inner = e.shadowRoot && look(e.shadowRoot); if (inner) return inner; }
+            return null;
+        };
+        return look(document);
+    };
     const txt = (el: Element | null | undefined) => (el?.textContent ?? '').replace(/\s+/g, ' ').trim();
     const labelFor = (input: HTMLInputElement) => {
-        if (input.id) { const l = document.querySelector(`label[for="${CSS.escape(input.id)}"]`); if (l) return txt(l); }
+        if (input.id) { const l = (input.getRootNode() as Document | ShadowRoot).querySelector(`label[for="${CSS.escape(input.id)}"]`); if (l) return txt(l); }
         const w = input.closest('label'); if (w) return txt(w);
         return input.getAttribute('aria-label') ?? input.value;
     };
@@ -154,6 +163,7 @@ export function readFormValues(targets: Array<{ aa: string; kind: string; option
                 out[t.aa] = picked.join(' | ');
             } else if (t.kind === 'combobox') {
                 if (!el) { out[t.aa] = null; continue; }
+                if (!('value' in el) || el.tagName === 'BUTTON') { out[t.aa] = txt(el); continue; }
                 // react-select (Greenhouse) shows the choice in a sibling "single-value" element.
                 const control = el.closest('[class*="select__control"], [class*="control"]') ?? el.parentElement?.parentElement;
                 const chosen = control?.querySelectorAll('[class*="single-value"], [class*="singleValue"], [class*="multi-value__label"]');

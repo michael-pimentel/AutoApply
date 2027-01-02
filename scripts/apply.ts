@@ -14,7 +14,7 @@ import { chromium, type Browser, type BrowserContext, type Page } from 'playwrig
 import { db } from '../lib/db/db';
 import { getOwnerUser } from '../lib/auth/owner';
 import { ARTIFACT_DIR, LOCK_FILE, applierRunning } from '../lib/apply/launcher';
-import { fillApplication, looksSubmitted, type ApplyJob, type FillContext } from '../lib/apply/run';
+import { continueFilling, fillApplication, looksSubmitted, newFormState, putDrafts, type ApplyJob, type FillContext, type FillResult, type FormState } from '../lib/apply/run';
 import { ensureDbRunning } from './db';
 
 const args = process.argv.slice(2);
@@ -48,6 +48,21 @@ const claimed = new WeakSet<Page>();
 const CDP_FILE = process.env.AUTOAPPLY_CDP_FILE;
 const marker = (jobId: string) => `#aa-job=${encodeURIComponent(jobId)}`;
 
+/** "Fill this page": the window writes which of its tabs to fill in, as it stands. */
+async function tabToFill(app: Browser, jobId: string): Promise<Page | null> {
+    const file = path.join(path.dirname(CDP_FILE!), 'fill', encodeURIComponent(jobId));
+    if (!existsSync(file)) return null;
+    const wanted = readFileSync(file, 'utf8').trim();
+    unlinkSync(file);
+    for (const page of app.contexts().flatMap(c => c.pages())) {
+        const cdp = await page.context().newCDPSession(page).catch(() => null);
+        const info = await cdp?.send('Target.getTargetInfo').catch(() => null);
+        await cdp?.detach().catch(() => {});
+        if (info?.targetInfo.targetId === wanted) return page;
+    }
+    return null;
+}
+
 async function desktopTab(app: Browser, jobId: string): Promise<Page | null> {
     for (let i = 0; i < 40; i++) {
         const page = app.contexts().flatMap(c => c.pages()).find(p => p.url().endsWith(marker(jobId)));
@@ -57,13 +72,17 @@ async function desktopTab(app: Browser, jobId: string): Promise<Page | null> {
     return null;
 }
 
-async function loadContext(userId: string): Promise<FillContext> {
-    const [profile, resume, prefs, bankRows, applied] = await Promise.all([
+type Draft = { question: string; answer: string };
+const draftsOf = (json: string | null | undefined): Draft[] => { try { const v = JSON.parse(json ?? '[]'); return Array.isArray(v) ? v : []; } catch { return []; } };
+
+async function loadContext(userId: string, appId?: string): Promise<FillContext> {
+    const [profile, resume, prefs, bankRows, applied, app] = await Promise.all([
         db.userProfile.findUnique({ where: { userId } }),
         db.resume.findFirst({ where: { userId, isBase: true }, orderBy: { createdAt: 'desc' } }),
         db.userFilterPrefs.findUnique({ where: { userId } }),
         db.answerBank.findMany({ where: { userId } }),
         db.application.findMany({ where: { userId, status: 'SUBMITTED' }, select: { job: { select: { company: { select: { name: true } } } } } }),
+        appId ? db.application.findUnique({ where: { id: appId }, select: { drafts: true } }) : null,
     ]);
     if (!profile) throw new Error('No profile yet -- fill in the Profile page first.');
     if (!resume) throw new Error('No base resume -- upload one on the Resumes page.');
@@ -76,6 +95,7 @@ async function loadContext(userId: string): Promise<FillContext> {
         bank: new Map(bankRows.map(b => [b.normalizedKey, b.answer])),
         autoAcknowledgePrivacy: prefs?.autoAcknowledgePrivacy ?? false,
         panel: !CDP_FILE,
+        drafts: draftsOf(app?.drafts),
         appliedCompanies: new Set(applied.map(r => r.job?.company.name.toLowerCase()).filter((n): n is string => !!n)),
     };
 }
@@ -110,7 +130,10 @@ async function main() {
         chrome.on('close', () => { browserClosed = true; });
     }
 
-    const tabs = new Map<string, { page: Page; applyAts: string | null }>();
+    const tabs = new Map<string, { page: Page; job: ApplyJob; state: FormState; busy: boolean; draftsAt: number }>();
+    const save = async (appId: string, r: FillResult) => {
+        if (r.status === 'READY') await db.application.updateMany({ where: { id: appId, status: { in: ['NEEDS_YOU', 'FILLING'] } }, data: { status: 'NEEDS_YOU', errorMessage: null, needsInput: r.needs.length ? JSON.stringify(r.needs) : null, answersLog: JSON.stringify(r.answers) } });
+    };
     const filling = new Set<Promise<void>>();
     const listening = new WeakSet<Page>();
 
@@ -127,16 +150,33 @@ async function main() {
 
         let lastActivity = Date.now();
         while (!browserClosed) {
+            const drafted = tabs.size ? await db.application.findMany({ where: { id: { in: [...tabs.keys()] }, drafts: { not: null } }, select: { id: true, drafts: true, updatedAt: true } }) : [];
             for (const [appId, t] of tabs) {
                 if (t.page.isClosed()) { tabs.delete(appId); continue; }
-                if (await looksSubmitted(t.page, t.applyAts).catch(() => false)) {
+                if (t.busy) continue;
+                if (await looksSubmitted(t.page, t.job.applyAts, t.state).catch(() => false)) {
                     await db.application.updateMany({ where: { id: appId }, data: { status: 'SUBMITTED', submittedAt: new Date(), errorMessage: null, needsInput: null } });
                     log('  you submitted one -- marked as applied');
                     tabs.delete(appId); // the tab stays open so you can read the confirmation
+                    continue;
                 }
+                // You went on to the next step, or an answer brought up another question: fill that in too.
+                t.busy = true;
+                const more = continueFilling(t.page, t.job, () => loadContext(owner.id, appId), t.state)
+                    .then(async r => {
+                        if (r) await save(appId, r);
+                        // Drafts from Claude go straight into the open form, if their boxes are still empty.
+                        const d = drafted.find(a => a.id === appId);
+                        if (!d || d.updatedAt.getTime() <= t.draftsAt) return;
+                        t.draftsAt = d.updatedAt.getTime();
+                        if (await putDrafts(t.page, draftsOf(d.drafts), t.state, '')) await save(appId, { status: 'READY', needs: t.state.needs, answers: t.state.answers });
+                    })
+                    .catch(() => { /* the page moved on; look again next time */ })
+                    .finally(() => { t.busy = false; filling.delete(more); });
+                filling.add(more);
             }
 
-            const next = filling.size < AT_ONCE
+            const next = [...tabs.values()].filter(t => t.busy).length < AT_ONCE
                 ? await db.application.findMany({ where: { ...mine, status: 'OPENING' }, orderBy: { lastAttemptAt: 'asc' }, take: 2, include: { job: { include: { company: true } } } })
                 : [];
             const app = next[0];
@@ -148,7 +188,8 @@ async function main() {
             }
             lastActivity = Date.now();
 
-            const open = tabs.get(app.id);
+            const inPlace = desktop && app.jobId ? await tabToFill(desktop, app.jobId) : null;
+            const open = inPlace ? undefined : tabs.get(app.id);
             // In the desktop window, "Fill in again" resets the tab to its marker first.
             if (open && !open.page.isClosed() && !open.page.url().endsWith(marker(app.jobId ?? ''))) {
                 await db.application.update({ where: { id: app.id }, data: { status: 'NEEDS_YOU' } });
@@ -161,7 +202,7 @@ async function main() {
             await db.application.update({ where: { id: app.id }, data: { status: 'FILLING', attempts: { increment: 1 } } });
             log(`Opening: ${job.company.name} -- ${job.title}`);
             // One job clicked: show it. A batch: only the first one, so tabs don't jump around.
-            const page = desktop
+            const page = inPlace ? inPlace : desktop
                 ? await desktopTab(desktop, job.id)
                 : await openTab(chrome!, tabs.size === 0 || (next.length === 1 && filling.size === 0));
             if (!page) { // you closed the tab before we got to it
@@ -170,12 +211,14 @@ async function main() {
             }
             // Playwright cancels a site's "Are you sure?" boxes unless someone listens. They're yours to answer.
             if (!listening.has(page)) { listening.add(page); page.on('dialog', () => {}); }
-            tabs.set(app.id, { page, applyAts: job.applyAts });
+            const tab = { page, job: toApplyJob(job), state: newFormState(), busy: true, draftsAt: 0 };
+            tabs.set(app.id, tab);
             const task = (async () => {
                 // Read fresh each time: picks up profile edits and newly saved answers.
-                const result = await fillApplication(page, toApplyJob(job), await loadContext(owner.id));
+                const result = await fillApplication(page, tab.job, await loadContext(owner.id, app.id), tab.state, { inPlace: !!inPlace });
                 const update = result.status === 'READY'
                     ? { status: 'NEEDS_YOU', errorMessage: null, needsInput: result.needs.length ? JSON.stringify(result.needs) : null, answersLog: JSON.stringify(result.answers) }
+                    : result.status === 'WAITING' ? { status: 'NEEDS_YOU', errorMessage: result.message, needsInput: null, answersLog: null }
                     : result.status === 'CLOSED' ? { status: 'FAILED', errorMessage: 'The posting is closed.' }
                     : { status: 'FAILED', errorMessage: result.error };
                 // Only if it's still being filled: you may have submitted it already.
@@ -188,7 +231,7 @@ async function main() {
                 await db.application.updateMany({ where: { id: app.id, status: 'FILLING' }, data: { status: page.isClosed() ? 'QUEUED' : 'FAILED', errorMessage: page.isClosed() ? null : message.slice(0, 500) } });
             });
             filling.add(task);
-            void task.finally(() => filling.delete(task));
+            void task.finally(() => { tab.busy = false; filling.delete(task); });
         }
     } finally {
         await Promise.allSettled(filling);

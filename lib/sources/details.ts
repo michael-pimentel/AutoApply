@@ -8,12 +8,16 @@ import { db } from '../db/db';
 import { USER_AGENT, decodeHtmlEntities, htmlToText } from '../ats/http';
 import { detectApplyAts } from '../ats/apply-ats';
 import { minYearsRequired } from '../filter/experience';
-import { studentsOnly } from '../filter/eligibility';
+import { levelOf, studentsOnly } from '../filter/eligibility';
+import { regionOf } from '../filter/region';
+import { computeHeuristicScore } from '../filter/heuristic';
 
 const TIMEOUT_MS = 12_000;
 const AT_ONCE = 24;
 const PER_HOST = 4;
 const RETRY_AFTER_DAYS = 5;
+/** Sources that give a title and a link but not the posting itself. */
+const UNREAD_SOURCES = ['simplify', 'community', 'workday', 'yc', 'builtin'];
 /** When a job system says "too many requests", leave all of it alone this long, a few times at most. */
 const BACK_OFF_MS = 15_000;
 const MAX_WAITS = 6;
@@ -70,7 +74,7 @@ export function apiFor(url: string): { url: string; pick: (j: any) => string | u
 
 /** The description from a page's embedded schema.org JobPosting. */
 export function jobPostingHtml(page: string): string | null {
-    for (const m of page.matchAll(/<script[^>]*application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi)) {
+    for (const m of page.matchAll(/<script[^>]*application\/ld(?:\+|&#x2B;|&#43;)json[^>]*>([\s\S]*?)<\/script>/gi)) {
         try {
             const data = JSON.parse(m[1].trim());
             const all = [data, ...(Array.isArray(data) ? data : []), ...(data?.['@graph'] ?? [])];
@@ -124,27 +128,31 @@ export interface DetailsSummary { checked: number; read: number; gone: number }
 
 /** Re-check postings we've already read, in case the rules changed since. */
 async function recheck(): Promise<void> {
-    const jobs = await db.job.findMany({ where: { closedAt: null, descriptionText: { not: null }, source: { in: ['simplify', 'community'] } }, select: { id: true, descriptionText: true, minYears: true, studentsOnly: true } });
+    const jobs = await db.job.findMany({ where: { closedAt: null, descriptionText: { not: null }, source: { in: UNREAD_SOURCES } }, select: { id: true, descriptionText: true, minYears: true, studentsOnly: true } });
     for (const j of jobs) {
         const now = { minYears: minYearsRequired(j.descriptionText), studentsOnly: studentsOnly(j.descriptionText) };
         if (now.minYears !== j.minYears || now.studentsOnly !== j.studentsOnly) await db.job.update({ where: { id: j.id }, data: now, select: { id: true } });
     }
 }
 
-export async function readPostings(opts: { limit?: number; log?: (m: string) => void } = {}): Promise<DetailsSummary> {
+export async function readPostings(opts: { limit?: number; resumeKeywords?: string[]; log?: (m: string) => void } = {}): Promise<DetailsSummary> {
     await recheck();
-    const jobs = await db.job.findMany({
+    const all = await db.job.findMany({
         where: {
-            closedAt: null, filteredOut: false, descriptionText: null, source: { in: ['simplify', 'community'] },
+            closedAt: null, filteredOut: false, descriptionText: null, source: { in: UNREAD_SOURCES },
             OR: [{ detailsCheckedAt: null }, { detailsCheckedAt: { lt: new Date(Date.now() - RETRY_AFTER_DAYS * 86_400_000) } }],
         },
-        select: { id: true, applyUrl: true },
+        select: { id: true, applyUrl: true, location: true, remote: true, title: true, category: true, minYears: true },
         orderBy: { postedAt: 'desc' },
-        take: opts.limit ?? 3000,
     });
+    // California first, then early-career: if a site stops answering, those are already read.
+    const near = { bay: 0, ca: 1, remote: 2, other: 3 };
+    const first = (j: (typeof all)[number]) => near[regionOf(j.location, j.remote)] * 2 + (['internship', 'newgrad', 'entry'].includes(levelOf(j)) ? 0 : 1);
+    const jobs = all.map(j => ({ j, n: first(j) })).sort((a, b) => a.n - b.n).slice(0, opts.limit ?? 3000).map(x => x.j);
     const summary: DetailsSummary = { checked: 0, read: 0, gone: 0 };
     const busy = new Map<string, number>();
     const waiting = jobs.map(j => ({ id: j.id, url: j.applyUrl }));
+    const titles = new Map(jobs.map(j => [j.id, j.title]));
     const resting = new Map<string, number>();
     const waits = new Map<string, number>();
     // By system, not by employer: every Workday site shares one limit.
@@ -183,6 +191,7 @@ export async function readPostings(opts: { limit?: number; log?: (m: string) => 
             },
             select: { id: true },
         });
+        if (text && opts.resumeKeywords?.length) await db.jobReview.updateMany({ where: { jobId: job.id }, data: { heuristicScore: computeHeuristicScore(opts.resumeKeywords, { title: titles.get(job.id) ?? '', descriptionText: text }) } });
         summary.checked++;
         if (details === 'gone') summary.gone++; else if (text) summary.read++;
         if (summary.checked % 200 === 0) opts.log?.(`  read ${summary.checked} of ${jobs.length} postings`);

@@ -2,23 +2,24 @@
 import type { QueueJob } from '@/lib/queue/today';
 import type { Field, Level } from '@/lib/filter/eligibility';
 
-export type SortKey = 'rank' | 'title' | 'company' | 'location' | 'level' | 'years' | 'posted' | 'apply';
+export type SortKey = 'rank' | 'title' | 'company' | 'location' | 'level' | 'years' | 'posted' | 'apply' | 'fit';
 export interface Filters {
     q: string;
     levels: Level[];
     eligible: boolean;
-    place: 'any' | 'local' | 'remote';
+    place: 'any' | 'ca' | 'bay' | 'local' | 'remote';
     states: string[];
     fields: Field[];
     age: number | null;
     apply: 'any' | 'fill' | 'site';
     terms: string[];
+    sources: string[];
     sort: SortKey;
     desc: boolean;
 }
 
 export const DEFAULT_FILTERS: Filters = {
-    q: '', levels: ['internship', 'newgrad', 'entry'], eligible: true, place: 'any', states: [], fields: [], age: null, apply: 'any', terms: [], sort: 'rank', desc: true,
+    q: '', levels: ['internship', 'newgrad', 'entry'], eligible: true, place: 'ca', states: [], fields: [], age: null, apply: 'any', terms: [], sources: [], sort: 'rank', desc: true,
 };
 
 export const LEVELS: Array<[Level, string, string]> = [
@@ -35,8 +36,21 @@ export const FIELDS: Array<[Field, string]> = [
 ];
 export const AGES: Array<[number | null, string]> = [[null, 'Any time'], [1, 'Past day'], [3, 'Past 3 days'], [7, 'Past week'], [30, 'Past month']];
 
+const SOURCE_NAMES: Record<string, string> = {
+    linkedin: 'LinkedIn', indeed: 'Indeed', ziprecruiter: 'ZipRecruiter', wellfound: 'Wellfound', handshake: 'Handshake', glassdoor: 'Glassdoor', dice: 'Dice', google: 'Google Jobs',
+    workday: 'Workday employers', amazon: 'Amazon', workable: 'Workable', himalayas: 'Himalayas', yc: 'Y Combinator', builtin: 'Built In', local: 'Modesto-area employers', web: 'Added by you',
+};
+/** Simplify and the second community list are one thing to a reader. */
+export const sourceGroup = (s: string) => (s === 'simplify' || s === 'community' ? 'lists' : s);
+export const sourceName = (s: string) => ({ ats: 'Company job boards', lists: 'New-grad and intern lists' })[sourceGroup(s)] ?? SOURCE_NAMES[s] ?? s;
+
+/** Every location choice a job falls under. */
+export function placesOf(j: QueueJob): Array<Filters['place']> {
+    return ['any', ...(j.region === 'bay' || j.region === 'ca' ? ['ca' as const] : []), ...(j.region === 'bay' ? ['bay' as const] : []), ...(j.isLocal ? ['local' as const] : []), ...(j.remote || /remote/i.test(j.location ?? '') ? ['remote' as const] : [])];
+}
+
 const DAY = 86_400_000;
-type Group = 'q' | 'levels' | 'eligible' | 'place' | 'states' | 'fields' | 'age' | 'apply' | 'terms';
+type Group = 'q' | 'levels' | 'eligible' | 'place' | 'states' | 'fields' | 'age' | 'apply' | 'terms' | 'sources';
 
 function tests(f: Filters, now: number): Record<Group, (j: QueueJob) => boolean> {
     const words = f.q.toLowerCase().split(/\s+/).filter(Boolean);
@@ -50,7 +64,8 @@ function tests(f: Filters, now: number): Record<Group, (j: QueueJob) => boolean>
         },
         levels: j => !f.levels.length || f.levels.includes(j.level),
         eligible: j => !f.eligible || !j.ruledOut,
-        place: j => f.place === 'any' || (f.place === 'local' ? j.isLocal : j.remote || /remote/i.test(j.location ?? '')),
+        place: j => placesOf(j).includes(f.place),
+        sources: j => !f.sources.length || f.sources.includes(sourceGroup(j.source)),
         states: j => !f.states.length || j.states.some(s => f.states.includes(s)),
         fields: j => !f.fields.length || f.fields.includes(j.field),
         age: j => f.age == null || now - Date.parse(j.postedAt) <= f.age * DAY,
@@ -63,6 +78,7 @@ function tests(f: Filters, now: number): Record<Group, (j: QueueJob) => boolean>
 const LEVEL_ORDER = Object.fromEntries(LEVELS.map(([k], i) => [k, i]));
 const SORTS: Record<SortKey, (a: QueueJob, b: QueueJob) => number> = {
     rank: (a, b) => a.rank - b.rank,
+    fit: (a, b) => a.fit - b.fit,
     title: (a, b) => a.title.localeCompare(b.title),
     company: (a, b) => a.company.localeCompare(b.company),
     location: (a, b) => (a.location ?? '~').localeCompare(b.location ?? '~'),

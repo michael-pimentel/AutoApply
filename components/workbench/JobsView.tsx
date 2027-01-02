@@ -3,21 +3,22 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import type { QueueJob } from '@/lib/queue/today';
-import { AGES, DEFAULT_FILTERS, FIELDS, LEVELS, LEVEL_NAME, applyFilters, countFor, type Filters, type SortKey } from './filters';
+import { AGES, DEFAULT_FILTERS, FIELDS, LEVELS, LEVEL_NAME, applyFilters, countFor, placesOf, sourceGroup, sourceName, type Filters, type SortKey } from './filters';
 import { MAX_OPEN, ago, cx, useWorkbench } from './context';
 import { Icon } from './icons';
 import SidePanel from './Split';
 
 const ROW = 26;
-const STORE = 'jobs:filters';
+const STORE = 'jobs:filters:2';
 const COLUMNS: Array<{ key: SortKey; label: string; width: string; desc?: boolean }> = [
+    { key: 'rank', label: 'Match', width: '58px', desc: true },
     { key: 'title', label: 'Title', width: 'minmax(150px,2.6fr)' },
-    { key: 'company', label: 'Company', width: 'minmax(96px,1.1fr)' },
-    { key: 'location', label: 'Location', width: 'minmax(96px,1.1fr)' },
-    { key: 'level', label: 'Level', width: '86px' },
-    { key: 'years', label: 'Experience', width: '86px' },
-    { key: 'posted', label: 'Posted', width: '92px', desc: true },
-    { key: 'apply', label: 'Form', width: '68px' },
+    { key: 'company', label: 'Company', width: 'minmax(88px,1.1fr)' },
+    { key: 'location', label: 'Location', width: 'minmax(88px,1.1fr)' },
+    { key: 'level', label: 'Level', width: '78px' },
+    { key: 'years', label: 'Experience', width: '82px' },
+    { key: 'posted', label: 'Posted', width: '86px', desc: true },
+    { key: 'apply', label: 'Form', width: '70px' },
 ];
 const GRID = { gridTemplateColumns: `34px ${COLUMNS.map(c => c.width).join(' ')}` };
 
@@ -79,6 +80,27 @@ export default function JobsView() {
         if (run) { e.preventDefault(); run(); }
     };
 
+    const rowMenu = (j: QueueJob) => {
+        setCurrent(j.id);
+        const many = picked.length > 1 && checked.has(j.id) ? picked : [j];
+        const n = many.length > 1 ? ` ${many.length} jobs` : '';
+        w.menu([
+            { id: 'open', label: n ? `Fill in${n}` : 'Fill in application', keys: 'Enter', run: () => open(many) },
+            { id: 'save', label: `Save${n || ' for later'}`, keys: 'S', run: () => actOn(many, w.save) },
+            { id: 'hide', label: `Hide${n}`, keys: 'H', run: () => actOn(many, w.hide) },
+            { id: 'applied', label: 'I applied', run: () => actOn(many, w.markApplied) },
+            null,
+            { id: 'posting', label: 'Open posting in a new tab', run: () => w.browse(j.applyUrl) },
+            { id: 'outside', label: 'Open posting in your browser', run: () => w.external(j.applyUrl) },
+            { id: 'copy', label: 'Copy link', run: () => void window.desktop?.copy(j.applyUrl) },
+            null,
+            { id: 'about', label: `Look up ${j.company}`, run: () => w.browse(`https://www.google.com/search?q=${encodeURIComponent(`${j.company} company`)}`) },
+            { id: 'pay', label: 'Look up pay', run: () => w.browse(`https://www.google.com/search?q=${encodeURIComponent(`${j.company} ${j.title} salary`)}`) },
+            { id: 'more', label: `Show only ${j.company}`, run: () => search.set(j.company) },
+            { id: 'hideall', label: `Hide all from ${j.company}`, run: () => actOn(shown.filter(x => x.company === j.company), w.hide) },
+        ]);
+    };
+
     const sortBy = (c: (typeof COLUMNS)[number]) => change(f.sort !== c.key ? { sort: c.key, desc: !!c.desc } : f.desc === !!c.desc ? { desc: !c.desc } : { sort: 'rank', desc: true });
     const changed = JSON.stringify({ ...f, q: '', sort: 0, desc: 0 }) !== JSON.stringify({ ...DEFAULT_FILTERS, sort: 0, desc: 0 }) || !!search.q;
     const reset = () => { change({ ...DEFAULT_FILTERS, sort: f.sort, desc: f.desc }); search.set(''); };
@@ -133,16 +155,17 @@ export default function JobsView() {
                             const j = shown[v.index];
                             const on = j.id === job?.id;
                             return (
-                                <div key={j.id} id={`job-${j.id}`} role="option" aria-selected={on} onClick={() => setCurrent(j.id)} onDoubleClick={() => open([j])}
+                                <div key={j.id} id={`job-${j.id}`} role="option" aria-selected={on} onClick={() => setCurrent(j.id)} onDoubleClick={() => open([j])} onContextMenu={e => { e.preventDefault(); rowMenu(j); }}
                                     className={cx('wb-row absolute inset-x-0 grid cursor-default items-center', on ? 'is-on' : 'hover:bg-wb-hover')} style={{ ...GRID, height: ROW, transform: `translateY(${v.start}px)` }}>
                                     <div className="flex justify-center" onDoubleClick={e => e.stopPropagation()}><input type="checkbox" tabIndex={-1} className="wb-check" checked={checked.has(j.id)} aria-label={`Check ${j.title}`} onClick={e => e.stopPropagation()} onChange={() => toggle(j.id)} /></div>
+                                    <div className="flex items-center gap-1.5 px-2 tabular-nums" title={j.why.join(', ')}><span className={cx('h-1.5 w-1.5 rounded-full', j.fit >= 75 ? 'bg-emerald-400' : j.fit >= 55 ? 'bg-amber-300' : 'bg-wb-faint')} />{j.fit}</div>
                                     <div className="truncate px-2 text-white" title={j.title}>{j.title}</div>
                                     <div className="truncate px-2" title={j.company}>{j.company}</div>
                                     <div className="truncate px-2 text-wb-dim" title={place(j)}>{j.isLocal && <span className="mr-1 text-amber-300">Local</span>}{place(j)}</div>
                                     <div className="truncate px-2">{LEVEL_NAME[j.level]}</div>
                                     <div className={cx('truncate px-2', j.years == null ? 'text-wb-faint' : j.years >= 2 ? 'text-amber-300' : 'text-emerald-300')}>{yearsText(j)}</div>
                                     <div className="truncate px-2 text-wb-dim">{ago(j.postedAt, now)}</div>
-                                    <div className={cx('truncate px-2', j.autoApply ? 'text-emerald-300' : 'text-wb-faint')}>{j.autoApply ? 'Fills in' : 'By hand'}</div>
+                                    <div className={cx('truncate px-2', j.autoApply ? 'text-emerald-300' : 'text-wb-dim')}>{j.autoApply ? 'One page' : 'Steps'}</div>
                                 </div>
                             );
                         })}
@@ -167,7 +190,8 @@ function FilterPanel({ jobs, f, now, change, reset }: { jobs: QueueJob[]; f: Fil
         eligible: countFor(jobs, f, 'eligible', j => (j.ruledOut ? ['out'] : []), now).get('out') ?? 0,
         fields: countFor(jobs, f, 'fields', j => [j.field], now),
         states: countFor(jobs, f, 'states', j => j.states, now),
-        place: countFor(jobs, f, 'place', j => ['any', ...(j.isLocal ? ['local'] : []), ...(j.remote || /remote/i.test(j.location ?? '') ? ['remote'] : [])], now),
+        place: countFor(jobs, f, 'place', placesOf, now),
+        sources: countFor(jobs, f, 'sources', j => [sourceGroup(j.source)], now),
         apply: countFor(jobs, f, 'apply', j => ['any', j.autoApply ? 'fill' : 'site'], now),
         age: countFor(jobs, f, 'age', j => AGES.filter(([d]) => d == null || now - Date.parse(j.postedAt) <= d * 86_400_000).map(([d]) => String(d)), now),
         terms: countFor(jobs, f, 'terms', j => j.terms, now),
@@ -175,6 +199,7 @@ function FilterPanel({ jobs, f, now, change, reset }: { jobs: QueueJob[]; f: Fil
     const flip = <T,>(list: T[], v: T) => (list.includes(v) ? list.filter(x => x !== v) : [...list, v]);
     const states = [...c.states].sort((a, b) => b[1] - a[1]);
     for (const s of f.states) if (!c.states.has(s)) states.push([s, 0]);
+    const sources = [...new Map([...f.sources.map(s => [s, 0] as const), ...c.sources])].sort((a, b) => b[1] - a[1]);
     const few = states.filter(([s], i) => i < 8 || f.states.includes(s));
     const order = (t: string) => `${t.match(/20\d\d/)?.[0]}${['Winter', 'Spring', 'Summer', 'Fall'].findIndex(s => t.startsWith(s))}`;
     const terms = [...new Set([...c.terms.keys(), ...f.terms])].sort((a, b) => order(a).localeCompare(order(b)));
@@ -191,13 +216,13 @@ function FilterPanel({ jobs, f, now, change, reset }: { jobs: QueueJob[]; f: Fil
                     <Option label="Hide ones I can’t apply to" title="Current students only, graduate degree needed, or an active security clearance needed" count={c.eligible} on={f.eligible} onChange={() => change({ eligible: !f.eligible })} />
                 </Group>
                 <Group title="Location">
-                    {([['any', 'Anywhere in the US'], ['local', 'Modesto area'], ['remote', 'Remote']] as const).map(([k, label]) => <Option key={k} radio="place" label={label} count={c.place.get(k)} on={f.place === k} onChange={() => change({ place: k })} />)}
+                    {([['ca', 'California'], ['bay', 'Bay Area'], ['local', 'Near Modesto'], ['remote', 'Remote'], ['any', 'Anywhere in the US']] as const).map(([k, label]) => <Option key={k} radio="place" label={label} count={c.place.get(k)} on={f.place === k} onChange={() => change({ place: k })} />)}
                 </Group>
                 <Group title="Posted">
                     {AGES.map(([d, label]) => <Option key={label} radio="age" label={label} count={c.age.get(String(d))} on={f.age === d} onChange={() => change({ age: d })} />)}
                 </Group>
                 <Group title="Form">
-                    {([['any', 'Any'], ['fill', 'AutoApply fills it in'], ['site', 'By hand, on their site']] as const).map(([k, label]) => <Option key={k} radio="apply" label={label} count={c.apply.get(k)} on={f.apply === k} onChange={() => change({ apply: k })} />)}
+                    {([['any', 'Any'], ['fill', 'One page, no account'], ['site', 'Several steps or an account']] as const).map(([k, label]) => <Option key={k} radio="apply" label={label} count={c.apply.get(k)} on={f.apply === k} onChange={() => change({ apply: k })} />)}
                 </Group>
                 <Group title="Field">
                     {FIELDS.map(([k, label]) => <Option key={k} label={label} count={c.fields.get(k)} on={f.fields.includes(k)} onChange={() => change({ fields: flip(f.fields, k) })} />)}
@@ -205,6 +230,9 @@ function FilterPanel({ jobs, f, now, change, reset }: { jobs: QueueJob[]; f: Fil
                 <Group title="State">
                     {(allStates ? states : few).map(([s, n]) => <Option key={s} label={s} count={n} on={f.states.includes(s)} onChange={() => change({ states: flip(f.states, s) })} />)}
                     {states.length > few.length && <button onClick={() => setAllStates(v => !v)} className="ml-4 mt-1 text-wb-link hover:underline">{allStates ? 'Show fewer' : `Show all ${states.length}`}</button>}
+                </Group>
+                <Group title="Found on">
+                    {sources.map(([s, n]) => <Option key={s} label={sourceName(s)} count={n} on={f.sources.includes(s)} onChange={() => change({ sources: flip(f.sources, s) })} />)}
                 </Group>
                 {terms.length > 0 && <Group title="Internship term">
                     {terms.map(t => <Option key={t} label={t} count={c.terms.get(t)} on={f.terms.includes(t)} onChange={() => change({ terms: flip(f.terms, t) })} />)}
@@ -238,7 +266,7 @@ function Option({ label, count, on, onChange, radio, title }: { label: string; c
 
 // ---------------------------------------------------------------------------------- details
 
-interface Detail { html: string | null; salaryMin: number | null; salaryMax: number | null; salaryCurrency: string | null; department: string | null }
+interface Detail { have?: string[]; missing?: string[]; html: string | null; salaryMin: number | null; salaryMax: number | null; salaryCurrency: string | null; department: string | null }
 const cache = new Map<string, Detail>();
 
 function Details({ job: j, now, onOpen, onSave, onHide, onApplied, onExternal }: { job: QueueJob; now: number; onOpen: () => void; onSave: () => void; onHide: () => void; onApplied: () => void; onExternal: () => void }) {
@@ -256,6 +284,9 @@ function Details({ job: j, now, onOpen, onSave, onHide, onApplied, onExternal }:
 
     const money = (n: number) => `${d?.salaryCurrency && d.salaryCurrency !== 'USD' ? `${d.salaryCurrency} ` : '$'}${n.toLocaleString()}`;
     const facts: Array<[string, React.ReactNode]> = [
+        ['Match', `${j.fit} of 100${j.why.length ? `. ${j.why.join(', ')}` : ''}`],
+        ...(d?.have?.length ? [['You have', d.have.join(', ')] as [string, string]] : []),
+        ...(d?.missing?.length ? [['Also asks for', d.missing.join(', ')] as [string, string]] : []),
         ['Location', place(j)],
         ['Level', LEVEL_NAME[j.level]],
         ['Experience', j.years != null ? yearsText(j) : j.read ? 'Not stated in the posting' : 'AutoApply couldn’t read this posting, so check it yourself'],
@@ -263,6 +294,7 @@ function Details({ job: j, now, onOpen, onSave, onHide, onApplied, onExternal }:
         ...(d?.salaryMin || d?.salaryMax ? [['Pay', [d.salaryMin, d.salaryMax].filter((n): n is number => !!n).map(money).join(' to ')] as [string, string]] : []),
         ...(d?.department ? [['Team', d.department] as [string, string]] : []),
         ['Posted', ago(j.postedAt, now)],
+        ['Found on', sourceName(j.source)],
     ];
     return (
         <div className="flex h-full min-h-0 flex-col">
@@ -270,7 +302,7 @@ function Details({ job: j, now, onOpen, onSave, onHide, onApplied, onExternal }:
                 <h1 className="select-text text-[16px] font-semibold leading-snug text-white">{j.title}</h1>
                 <p className="mt-0.5 select-text text-wb-text">{j.company}</p>
                 <div className="mt-3 flex flex-wrap gap-1.5">
-                    <button onClick={onOpen} className="wb-btn-primary">{j.autoApply ? 'Fill in application' : 'Open application'}</button>
+                    <button onClick={onOpen} className="wb-btn-primary">Fill in application</button>
                     <button onClick={onSave} className="wb-btn" title="Save for later (S)">Save</button>
                     <button onClick={onHide} className="wb-btn" title="Not interested (H)">Hide</button>
                     <button onClick={onApplied} className="wb-btn" title="Count it as applied">I applied</button>

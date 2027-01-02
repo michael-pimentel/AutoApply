@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import type { TrackerRow } from '@/lib/queue/tracker';
-import { MAX_OPEN, cx, fillable, useWorkbench, type Openable } from './context';
+import { MAX_OPEN, cx, onePage, useWorkbench, type Openable } from './context';
 import { Icon } from './icons';
 import SidePanel from './Split';
 
@@ -21,7 +21,7 @@ const GRID = { gridTemplateColumns: 'minmax(180px,2.2fr) minmax(110px,1.2fr) min
 const ROW = 26;
 const whenOf = (r: TrackerRow) => r.submittedAt ?? r.lastAttemptAt ?? r.approvedAt;
 const date = (iso: string | null) => (iso ? new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '');
-const openable = (r: TrackerRow): Openable | null => (r.jobId && r.applyUrl ? { id: r.jobId, title: r.title, company: r.company, applyUrl: r.applyUrl, autoApply: fillable(r.applyAts) } : null);
+const openable = (r: TrackerRow): Openable | null => (r.jobId && r.applyUrl ? { id: r.jobId, title: r.title, company: r.company, applyUrl: r.applyUrl, autoApply: onePage(r.applyAts) } : null);
 
 export default function ApplicationsView({ initial }: { initial: string }) {
     const w = useWorkbench();
@@ -89,7 +89,7 @@ export default function ApplicationsView({ initial }: { initial: string }) {
                                 <div key={r.id} role="option" aria-selected={r.id === row?.id} onClick={() => setCurrent(r.id)} onDoubleClick={() => open(r)}
                                     className={cx('wb-row absolute inset-x-0 grid cursor-default items-center [&>*]:truncate [&>*]:px-2', r.id === row?.id ? 'is-on' : 'hover:bg-wb-hover')} style={{ ...GRID, height: ROW, transform: `translateY(${v.start}px)` }}>
                                     <span className="text-white">{r.title}</span><span>{r.company}</span><span className="text-wb-dim">{r.location}</span><span className={tone}>{label}</span>
-                                    <span className={fillable(r.applyAts) ? 'text-emerald-300' : 'text-wb-faint'}>{fillable(r.applyAts) ? 'Fills in' : 'By hand'}</span><span className="text-wb-dim">{date(whenOf(r))}</span>
+                                    <span className={onePage(r.applyAts) ? 'text-emerald-300' : 'text-wb-dim'}>{onePage(r.applyAts) ? 'One page' : 'Steps'}</span><span className="text-wb-dim">{date(whenOf(r))}</span>
                                 </div>
                             );
                         })}
@@ -115,7 +115,7 @@ function Detail({ r, onOpen }: { r: TrackerRow; onOpen: () => void }) {
                 <h1 className="select-text text-[16px] font-semibold leading-snug text-white">{r.title || 'Job removed'}</h1>
                 <p className="mt-0.5 select-text">{r.company}{r.location && <span className="text-wb-dim">, {r.location}</span>}</p>
                 <div className="mt-3 flex flex-wrap gap-1.5">
-                    {!done && openable(r) && <button className="wb-btn-primary" onClick={onOpen}>{fillable(r.applyAts) ? 'Fill in application' : 'Open application'}</button>}
+                    {!done && openable(r) && <button className="wb-btn-primary" onClick={onOpen}>Fill in application</button>}
                     {!done && <button className="wb-btn" onClick={() => void w.act(r.id, { action: 'mark_applied' })}>I applied</button>}
                     {!done && <button className="wb-btn" onClick={() => { w.closeTab(r.jobId ?? ''); void w.act(r.id, { action: 'drop' }); }}>Remove</button>}
                     {r.applyUrl && <button className="wb-btn px-1.5" title="Open in your browser" aria-label="Open in your browser" onClick={() => w.external(r.applyUrl!)}><Icon name="external" size={14} /></button>}
@@ -143,7 +143,7 @@ function Detail({ r, onOpen }: { r: TrackerRow; onOpen: () => void }) {
                 {r.answers.length > 0 ? <section>
                     <h2 className="mb-2 font-semibold text-white">What AutoApply filled in</h2>
                     {r.answers.map((a, i) => <div key={i} className="border-t border-wb-line py-1.5"><div className="flex gap-3 text-wb-dim"><span className="min-w-0 flex-1">{a.question}</span><span className="shrink-0 text-[12px] text-wb-faint">{SOURCE[a.source] ?? a.source}</span></div><div className="whitespace-pre-wrap break-words text-white">{a.answer}</div></div>)}
-                </section> : !r.errorMessage && <p className="text-wb-dim">{done ? 'You applied to this one yourself, so there are no answers to show.' : fillable(r.applyAts) ? 'Open it and AutoApply fills in the form for you to check.' : 'This one is on a site AutoApply can’t fill in. It opens here with your details ready to copy.'}</p>}
+                </section> : !r.errorMessage && <p className="text-wb-dim">{done ? 'You applied to this one yourself, so there are no answers to show.' : 'Open it and AutoApply fills in the form for you to check.'}</p>}
             </div>
         </div>
     );

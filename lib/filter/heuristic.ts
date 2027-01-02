@@ -29,10 +29,19 @@ const TARGET_ROLE_TERMS: string[] = [
 const MAX_TITLE_SKILL_BONUS = 3; // skills matched in the title, capped before normalizing
 const MAX_TARGET_TERM_BONUS = 2; // target-role terms matched in the title, capped
 
+/** Whole words only: "go" is not in "good", "java" is not in "javascript". */
+const WORD = new Map(SKILL_VOCAB.map(s => [s, new RegExp(`(?<![a-z0-9+#.])${s.replace(/[.+*?^$()[\]{}|\\]/g, '\\$&')}(?![a-z0-9+#])`, 'i')]));
+const mentions = (text: string, skill: string) => (WORD.get(skill) ?? new RegExp(`\\b${skill.replace(/[.+*?^$()[\]{}|\\]/g, '\\$&')}\\b`, 'i')).test(text);
+
+/** The known skills a posting names, split by whether your resume has them. */
+export function compareSkills(resumeText: string, posting: string): { have: string[]; missing: string[] } {
+    const asked = SKILL_VOCAB.filter(s => mentions(posting, s));
+    return { have: asked.filter(s => mentions(resumeText, s)), missing: asked.filter(s => !mentions(resumeText, s)) };
+}
+
 /** Extracts which known skills appear in a resume. Compute once per resume, reuse across all jobs. */
 export function extractResumeKeywords(resumeText: string): string[] {
-    const lower = resumeText.toLowerCase();
-    return SKILL_VOCAB.filter(skill => lower.includes(skill));
+    return SKILL_VOCAB.filter(skill => mentions(resumeText, skill));
 }
 
 export interface HeuristicJobInput {
@@ -47,13 +56,13 @@ export interface HeuristicJobInput {
  */
 export function computeHeuristicScore(resumeKeywords: string[], job: HeuristicJobInput): number {
     const titleLower = job.title.toLowerCase();
-    const descLower = (job.descriptionText ?? '').toLowerCase();
+    const description = job.descriptionText ?? '';
 
     let skillHits = 0;
     let titleSkillHits = 0;
     for (const kw of resumeKeywords) {
-        const inTitle = titleLower.includes(kw);
-        if (inTitle || descLower.includes(kw)) skillHits++;
+        const inTitle = mentions(job.title, kw);
+        if (inTitle || mentions(description, kw)) skillHits++;
         if (inTitle) titleSkillHits++;
     }
 

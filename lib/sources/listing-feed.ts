@@ -7,7 +7,9 @@
  * listing's own id. A listing that goes inactive or disappears gets closedAt.
  */
 import { db as defaultDb } from '../db/db';
-import { USER_AGENT } from '../ats/http';
+import { USER_AGENT, decodeHtmlEntities, htmlToText } from '../ats/http';
+import { minYearsRequired } from '../filter/experience';
+import { studentsOnly } from '../filter/eligibility';
 import { detectApplyAts } from '../ats/apply-ats';
 import { isUsLocation } from '../filter/location';
 import { isLocalLocation } from '../filter/local';
@@ -25,6 +27,9 @@ export interface FeedListing {
     active: boolean;
     category: 'newgrad' | 'internship' | null;
     descriptionText?: string | null;
+    descriptionHtml?: string | null;
+    /** Years asked for, when the source says so outright. */
+    minYears?: number | null;
     terms?: string[];
     degrees?: string[];
 }
@@ -49,6 +54,10 @@ export interface FeedIngestOptions {
     resumeKeywords: string[];
     /** Keep non-US listings out. Local feeds pass false (they're local by construction). */
     usOnly?: boolean;
+    /** Set false for searches, which don't list everything: close a job only after days of not seeing it. */
+    listsEverything?: boolean;
+    /** Jobs you added yourself: never close one for not seeing it again. */
+    keepOld?: boolean;
 }
 
 // Abbreviations the feed uses that the US-location classifier doesn't know.
@@ -87,7 +96,8 @@ export async function ingestListings(opts: FeedIngestOptions, db = defaultDb): P
         return row.id;
     }
 
-    for (const listing of opts.listings) {
+    for (const raw of opts.listings) {
+        const listing = raw.descriptionHtml && !raw.descriptionText ? { ...raw, descriptionText: htmlToText(decodeHtmlEntities(raw.descriptionHtml)) } : raw;
         if (!listing.active) continue;
         if (listing.postedAt && listing.postedAt.getTime() < cutoff) continue;
 
@@ -114,7 +124,9 @@ export async function ingestListings(opts: FeedIngestOptions, db = defaultDb): P
             degrees: listing.degrees ?? [],
         };
         // From the posting itself once it's been read (lib/sources/details.ts): don't undo that.
-        const fromPosting = { applyUrl: listing.url, applyAts: detectApplyAts(listing.url), descriptionText: listing.descriptionText ?? null };
+        const fromPosting = { applyUrl: listing.url, applyAts: detectApplyAts(listing.url), descriptionText: listing.descriptionText ?? null,
+            ...(listing.descriptionHtml ? { descriptionHtml: listing.descriptionHtml } : {}),
+            ...(listing.descriptionHtml || listing.minYears != null ? { minYears: listing.minYears ?? minYearsRequired(listing.descriptionText), studentsOnly: studentsOnly(listing.descriptionText) } : {}) };
         const cid = await companyId(listing.company);
         const externalId = `${opts.source}:${listing.id}`;
         keptIds.add(externalId);
@@ -132,6 +144,8 @@ export async function ingestListings(opts: FeedIngestOptions, db = defaultDb): P
         });
         if (existing) summary.jobsUpdated++; else summary.jobsNew++;
 
+        // Once the posting has been read, the score from its full text stands.
+        if (existing?.detailsCheckedAt && !listing.descriptionText) continue;
         const heuristicScore = computeHeuristicScore(opts.resumeKeywords, { title: listing.title, descriptionText: listing.descriptionText ?? null });
         await db.jobReview.upsert({
             where: { jobId: job.id },
@@ -140,9 +154,10 @@ export async function ingestListings(opts: FeedIngestOptions, db = defaultDb): P
         });
     }
 
+    if (opts.keepOld) return summary;
     // Anything from this feed that's no longer listed (or went inactive) is closed.
     const stale = await db.job.findMany({
-        where: { source: opts.source, closedAt: null, company: { ats: 'FEED' } },
+        where: { source: opts.source, closedAt: null, company: { ats: 'FEED' }, ...(opts.listsEverything === false ? { lastSeenAt: { lt: new Date(Date.now() - 5 * 86_400_000) } } : {}) },
         select: { id: true, externalId: true },
     });
     const toClose = stale.filter(j => !keptIds.has(j.externalId)).map(j => j.id);

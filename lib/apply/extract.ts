@@ -3,7 +3,7 @@
  * every visible question on the form with its label, kind, options and required flag.
  * Each control is tagged with a data-aa attribute so the filler can find it again.
  *
- * Works on Greenhouse, Lever and Ashby markup without per-site selectors: the label
+ * Works without per-site selectors: the label
  * comes from aria-labelledby, <label for>, a wrapping <label>, aria-label, or the
  * nearest label-like element in an ancestor.
  */
@@ -26,12 +26,30 @@ export interface FormField {
     value?: string;
     /** Set by the filler: the exact option text it chose in a dropdown. */
     picked?: string;
+    /** Already has an answer on the page (typed, chosen or ticked). */
+    answered?: boolean;
 }
 
-/** Must be self-contained: Playwright serializes it into the page. */
-export function extractFormFields(): FormField[] {
+/**
+ * Must be self-contained: Playwright serializes it into the page.
+ * `any` is for sites we have no rules for: read the whole page except its menus and search
+ * boxes, and include dropdowns that are really buttons (Workday).
+ */
+export function extractFormFields(opts?: { any?: boolean }): FormField[] {
+    const any = !!opts?.any;
+    // Some sites build every field as its own web component; look inside those too.
+    const roots: Array<Document | ShadowRoot> = [document];
+    for (let i = 0; i < roots.length; i++) for (const e of Array.from(roots[i].querySelectorAll('*'))) if (e.shadowRoot) roots.push(e.shadowRoot);
+    const all = <T extends Element>(sel: string): T[] => roots.flatMap(r => Array.from(r.querySelectorAll<T>(sel)));
+    const rootOf = (e: Element) => e.getRootNode() as Document | ShadowRoot;
+    const up = (e: Element): Element | null => e.parentElement ?? (rootOf(e) as ShadowRoot).host ?? null;
+    /** closest(), continuing out of web components. */
+    const near = (e: Element, sel: string): HTMLElement | null => {
+        for (let at: Element | null = e; at; at = (rootOf(at) as ShadowRoot).host ?? null) { const hit = at.closest(sel); if (hit) return hit as HTMLElement; }
+        return null;
+    };
     // Re-reads start fresh: tags from an earlier pass would otherwise hide every field.
-    document.querySelectorAll('[data-aa]').forEach(e => e.removeAttribute('data-aa'));
+    all('[data-aa]').forEach(e => e.removeAttribute('data-aa'));
     let counter = 0;
     const nextId = () => `f${++counter}-${Math.random().toString(36).slice(2, 6)}`;
     const clean = (s: string | null | undefined) => (s ?? '').replace(/\s+/g, ' ').trim();
@@ -43,7 +61,7 @@ export function extractFormFields(): FormField[] {
         return r.width > 0 || r.height > 0;
     };
     // File inputs and custom radios are often visually hidden behind a styled button.
-    const nearlyVisible = (el: Element) => visible(el) || (el.parentElement ? visible(el.parentElement) : false);
+    const nearlyVisible = (el: Element) => visible(el) || (up(el) ? visible(up(el)!) : false);
     /** Visible text only -- labels often carry hidden helper/error text. */
     const textOf = (el: Element | null) => {
         if (!el) return '';
@@ -61,20 +79,21 @@ export function extractFormFields(): FormField[] {
     function labelOf(el: HTMLElement): string {
         const by = el.getAttribute('aria-labelledby');
         if (by) {
-            const t = clean(by.split(/\s+/).map(id => document.getElementById(id)?.textContent ?? '').join(' '));
+            const t = clean(by.split(/\s+/).map(id => rootOf(el).getElementById(id)?.textContent ?? '').join(' '));
             if (t) return t;
         }
         if (el.id) {
-            const l = document.querySelector(`label[for="${CSS.escape(el.id)}"]`);
+            const l = rootOf(el).querySelector(`label[for="${CSS.escape(el.id)}"]`);
             const t = textOf(l);
             if (t) return t;
         }
         const wrap = el.closest('label');
         if (wrap) { const t = textOf(wrap); if (t) return t; }
         const aria = el.getAttribute('aria-label');
-        if (aria) return clean(aria);
-        let c: HTMLElement | null = el.parentElement;
-        for (let i = 0; i < 6 && c; i++, c = c.parentElement) {
+        if (aria && el.tagName !== 'BUTTON') return clean(aria);
+        let c = up(el) as HTMLElement | null;
+        for (let i = 0; i < 6 && c; i++, c = up(c) as HTMLElement | null) {
+            if (c.tagName.includes('-') && c.getAttribute('label')) return clean(c.getAttribute('label'));
             const lab = c.querySelector('label, legend, .application-label, [class*="question-title"], [class*="Label"], [class*="label"]');
             if (lab && !lab.contains(el)) { const t = textOf(lab); if (t) return t; }
         }
@@ -85,13 +104,13 @@ export function extractFormFields(): FormField[] {
         if ((el as HTMLInputElement).required || el.getAttribute('aria-required') === 'true') return true;
         if (/[*✱]\s*\)?\s*$|\(required\)/i.test(label)) return true;
         // Lever/Ashby mark required on the question's own label element, not the input.
-        const box = el.closest('.application-question, [class*="field-entry"], [class*="FieldEntry"], fieldset');
+        const box = near(el, '.application-question, [class*="field-entry"], [class*="FieldEntry"], fieldset');
         return !!box?.querySelector('label .required, legend .required, .application-label .required, label[class*="required" i], label [class*="required" i], legend [class*="required" i]');
     }
 
     /** Container that holds a whole question: the group's legend/label lives here. */
     function questionBox(el: HTMLElement): HTMLElement | null {
-        return el.closest('fieldset, .application-question, [class*="field-entry"], [class*="FieldEntry"], .field, [class*="question"], [role="group"], [role="radiogroup"]');
+        return near(el, 'fieldset, .application-question, [class*="field-entry"], [class*="FieldEntry"], .field, [class*="question"], [role="group"], [role="radiogroup"]');
     }
 
     function groupLabel(first: HTMLElement): string {
@@ -103,14 +122,14 @@ export function extractFormFields(): FormField[] {
             const label = box.querySelector('label');
             if (label && !label.contains(first)) { const t2 = textOf(label); if (t2) return t2; }
         }
-        const by = (first.closest('[role="radiogroup"], [role="group"]') as HTMLElement | null)?.getAttribute('aria-labelledby');
-        if (by) return clean(document.getElementById(by)?.textContent);
+        const by = (near(first, '[role="radiogroup"], [role="group"]'))?.getAttribute('aria-labelledby');
+        if (by) return clean(rootOf(first).getElementById(by)?.textContent);
         return labelOf(first);
     }
 
     function optionLabel(input: HTMLInputElement): string {
         if (input.id) {
-            const l = document.querySelector(`label[for="${CSS.escape(input.id)}"]`);
+            const l = rootOf(input).querySelector(`label[for="${CSS.escape(input.id)}"]`);
             if (l) return textOf(l);
         }
         const wrap = input.closest('label');
@@ -125,11 +144,17 @@ export function extractFormFields(): FormField[] {
     const root = document.querySelector('form#application-form, form#application_form, form.application-form, #application-form, form[action*="apply"], form') ?? document.body;
     const scope: ParentNode = root.querySelectorAll('input, textarea, select').length >= 3 ? root : document;
 
-    for (const el of Array.from(scope.querySelectorAll<HTMLElement>('input, textarea, select, [role="combobox"]'))) {
+    const CONTROLS = 'input, textarea, select, [role="combobox"]';
+    const controls = any ? all<HTMLElement>(`${CONTROLS}, button[aria-haspopup="listbox"]`) : Array.from(scope.querySelectorAll<HTMLElement>(CONTROLS));
+    for (const el of controls) {
         if (el.dataset.aa) continue;
         const tag = el.tagName.toLowerCase();
         const type = (el.getAttribute('type') ?? '').toLowerCase();
-        if (tag === 'input' && ['hidden', 'submit', 'button', 'image', 'reset', 'search'].includes(type)) continue;
+        if (tag === 'input' && ['hidden', 'submit', 'button', 'image', 'reset', 'search', 'password'].includes(type)) continue;
+        if (any && near(el, 'nav, [role="search"], [role="navigation"], footer, #onetrust-consent-sdk, [id*="cookie" i], [class*="cookie" i]')) continue;
+        if (any && near(el, 'header') && !near(el, 'form')) continue;
+        // One box per month, day and year: too easy to get wrong.
+        if (el.getAttribute('role') === 'spinbutton') continue;
         if (el.closest('[aria-hidden="true"]') && type !== 'file') continue;
         if (type === 'file' ? !nearlyVisible(el) && !el.closest('form') : !nearlyVisible(el)) continue;
         if ((el as HTMLInputElement).disabled) continue;
@@ -138,7 +163,7 @@ export function extractFormFields(): FormField[] {
             const input = el as HTMLInputElement;
             let groupKey = input.name ? `${type}:${input.name}` : '';
             let siblings = groupKey
-                ? Array.from(document.querySelectorAll<HTMLInputElement>(`input[type="${type}"][name="${CSS.escape(input.name)}"]`))
+                ? Array.from(rootOf(input).querySelectorAll<HTMLInputElement>(`input[type="${type}"][name="${CSS.escape(input.name)}"]`))
                 : [input];
             if (siblings.length === 1) {
                 // Ashby gives each checkbox/radio its own name; the question box ties them together.
@@ -153,7 +178,7 @@ export function extractFormFields(): FormField[] {
                 const aa = nextId();
                 input.dataset.aa = aa;
                 const label = optionLabel(input) || labelOf(input);
-                fields.push({ aa, kind: 'checkbox', label, required: requiredOf(input, label), name: input.name, id: input.id });
+                fields.push({ aa, kind: 'checkbox', label, required: requiredOf(input, label), name: input.name, id: input.id, answered: input.checked });
                 continue;
             }
             if (groupKey && seenGroups.has(groupKey)) continue;
@@ -171,7 +196,7 @@ export function extractFormFields(): FormField[] {
             fields.push({
                 aa: groupAa, kind: type === 'radio' ? 'radio' : 'checkboxGroup', label,
                 required: siblings.some(s => s.required) || requiredOf(input, label),
-                name: input.name, options, optionIds,
+                name: input.name, options, optionIds, answered: siblings.some(s => s.checked),
             });
             continue;
         }
@@ -179,15 +204,17 @@ export function extractFormFields(): FormField[] {
         const aa = nextId();
         el.dataset.aa = aa;
         const label = labelOf(el);
+        // A dropdown made of plain boxes: nothing to type in, only a list that opens.
+        const boxed = tag === 'button' || !('value' in el);
         const isCombo = el.getAttribute('role') === 'combobox' || el.getAttribute('aria-autocomplete') === 'list' || !!el.closest('[class*="select__control"]');
         let kind: FieldKind;
         if (type === 'file') kind = 'file';
         else if (tag === 'select') kind = 'select';
         else if (tag === 'textarea') kind = 'textarea';
-        else if (isCombo) kind = 'combobox';
+        else if (isCombo || boxed) kind = 'combobox';
         else kind = 'text';
         const field: FormField = {
-            aa, kind, label, required: requiredOf(el, label), inputType: type || tag,
+            aa, kind, label, required: requiredOf(el, label), inputType: boxed ? 'button' : type || tag,
             name: el.getAttribute('name') ?? undefined, id: el.id || undefined,
         };
         if (tag === 'select') {
@@ -196,12 +223,16 @@ export function extractFormFields(): FormField[] {
         const ml = (el as HTMLInputElement).maxLength;
         if (ml && ml > 0 && ml < 100000) field.maxLength = ml;
         const v = (el as HTMLInputElement).value;
-        if (v && kind !== 'file') field.value = v;
+        if (v && kind !== 'file' && !boxed) field.value = v;
+        if (kind === 'file') field.answered = !!(el as HTMLInputElement).files?.length;
+        else if (boxed) { const t = clean(el.textContent); field.answered = !!t && !/^(select|choose|please|--|none selected)/i.test(t); if (field.answered) field.value = t; }
+        else if (tag === 'select') { const o = (el as HTMLSelectElement).selectedOptions[0]; field.answered = !!o && !!o.value && !/^(select|choose|--|please)/i.test(clean(o.textContent)); }
+        else field.answered = !!v || (isCombo && !!near(el, '[class*="select__control"]')?.querySelector('[class*="singleValue"], [class*="single-value"], [class*="multi-value"]'));
         fields.push(field);
     }
 
     // Ashby-style Yes/No button pairs (no underlying radio inputs).
-    for (const btn of Array.from(document.querySelectorAll<HTMLButtonElement>('button'))) {
+    for (const btn of all<HTMLButtonElement>('button')) {
         if (btn.dataset.aa || clean(btn.textContent) !== 'Yes' || !visible(btn)) continue;
         const parent = btn.parentElement;
         if (!parent) continue;

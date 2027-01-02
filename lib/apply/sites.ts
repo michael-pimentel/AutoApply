@@ -1,5 +1,5 @@
 /**
- * Per-site rules for the three systems AutoApply can pre-fill: where the form lives, and
+ * Rules for the three systems with one-page forms (generic.ts handles every other site): where the form lives, and
  * what "you submitted it" / "job closed" look like. Nothing here or in run.ts submits.
  * Field filling itself is generic (extract.ts + fill.ts).
  */
@@ -7,8 +7,9 @@ import type { Frame, Page } from 'playwright-core';
 
 export type SiteKind = 'GREENHOUSE' | 'LEVER' | 'ASHBY';
 
+
 export interface Site {
-    kind: SiteKind;
+    kind: SiteKind | 'OTHER';
     /** URL that shows the application form for a job link. */
     formUrl(url: string): string;
     /** Only used to tell whether the form is still on screen. Never clicked. */

@@ -9,7 +9,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import type { QueueJob } from '@/lib/queue/today';
 import type { TrackerRow } from '@/lib/queue/tracker';
-import { MAX_OPEN, WorkbenchContext, cx, type Openable, type Status, type Tab, type Workbench as Api } from './context';
+import { MAX_OPEN, SEARCHES, WorkbenchContext, cx, jobIdOf, type Openable, type Status, type Tab, type Workbench as Api } from './context';
 import { Icon, type IconName } from './icons';
 import FormTab from './FormTab';
 import Palette, { type Command } from './Palette';
@@ -21,6 +21,10 @@ const VIEWS: Array<{ href: string; label: string; icon: IconName }> = [
     { href: '/profile', label: 'Profile', icon: 'profile' },
     { href: '/settings', label: 'Settings', icon: 'settings' },
 ];
+
+/** What the job-site shortcuts search for until you change it on the start page. */
+const SEARCH_WHAT = 'software engineer intern OR new grad';
+const SEARCH_WHERE = 'California';
 
 async function api<T>(url: string, body?: object, method = body ? 'POST' : 'GET'): Promise<T> {
     const res = await fetch(url, body ? { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : undefined);
@@ -41,11 +45,17 @@ export default function Workbench({ children }: { children: React.ReactNode }) {
     const [sidebar, setSidebar] = useState(true);
     const [palette, setPalette] = useState(false);
     const [q, setQ] = useState('');
+    const [focusAsk, setFocusAsk] = useState<Api['focusAsk']>({ what: 'address', n: 0 });
+    const closed = useRef<Tab[]>([]);
+    const tabCount = useRef(0);
+    const actions = useRef<{ fill: (t: Tab) => void; add: (t: Tab) => void }>({ fill: () => {}, add: () => {} });
+    const tabsNow = useRef<Tab[]>([]);
+    useEffect(() => { tabsNow.current = tabs; }, [tabs]);
     const [order, setOrder] = useState<string[]>([]);
-    const [toast, setToast] = useState<{ id: number; text: string; undo?: () => void } | null>(null);
+    const [toast, setToast] = useState<{ id: number; text: string; undo?: () => void; action?: string } | null>(null);
     const toastId = useRef(0);
 
-    const notify = useCallback((text: string, undo?: () => void) => setToast({ id: ++toastId.current, text, undo }), []);
+    const notify = useCallback((text: string, undo?: () => void, action?: string) => setToast({ id: ++toastId.current, text, undo, action }), []);
     useEffect(() => {
         if (!toast) return;
         const t = setTimeout(() => setToast(null), 7000);
@@ -103,13 +113,16 @@ export default function Workbench({ children }: { children: React.ReactNode }) {
         if (!d) return;
         const off = [
             d.onTab(({ id, ...s }) => setTabs(ts => ts.map(t => (t.id === id ? { ...t, error: undefined, ...s } : t)))),
-            d.onTabOpened(({ id, url }) => {
-                setTabs(ts => [...ts, { id, label: new URL(url).hostname.replace(/^www\./, ''), company: '', applyUrl: url, fill: false, isJob: false }]);
-                setActiveTab(id);
+            d.onTabOpened(({ id, url, background, from }) => {
+                const tab: Tab = { id, label: new URL(url).hostname.replace(/^www\./, ''), company: '', applyUrl: url, fill: false, isJob: false };
+                setTabs(ts => { const i = ts.findIndex(t => t.id === from); return i < 0 ? [...ts, tab] : [...ts.slice(0, i + 1), tab, ...ts.slice(i + 1)]; });
+                if (!background) setActiveTab(id);
             }),
+            d.onNotice(n => notify(n.text, n.file ? () => void d.showFile(n.file!) : undefined, n.file ? 'Show in folder' : undefined)),
+            d.onPageAction(({ id, action }) => { const t = tabsNow.current.find(x => x.id === id); if (t) actions.current[action](t); }),
         ];
         return () => off.forEach(f => f());
-    }, []);
+    }, [notify]);
 
     const external = useCallback((url: string) => { if (window.desktop) void window.desktop.openExternal(url).catch(failed); else window.open(url, '_blank', 'noreferrer'); }, [failed]);
 
@@ -119,11 +132,11 @@ export default function Workbench({ children }: { children: React.ReactNode }) {
         try {
             const fresh = batch.filter(j => !tabs.some(t => t.id === j.id));
             if (d) {
-                for (const j of fresh) await d.openTab(j.id, { url: j.applyUrl, fill: j.autoApply });
-                setTabs(ts => [...ts, ...fresh.filter(j => !ts.some(t => t.id === j.id)).map(j => ({ id: j.id, label: j.title, company: j.company, applyUrl: j.applyUrl, fill: j.autoApply, isJob: true }))]);
+                for (const j of fresh) await d.openTab(j.id, { url: j.applyUrl, fill: true });
+                setTabs(ts => [...ts, ...fresh.filter(j => !ts.some(t => t.id === j.id)).map(j => ({ id: j.id, label: j.title, company: j.company, applyUrl: j.applyUrl, fill: true, isJob: true }))]);
                 if (batch[0]) setActiveTab(batch[0].id);
-            } else for (const j of fresh) if (!j.autoApply) window.open(j.applyUrl, '_blank', 'noreferrer');
-            const toFill = fresh.filter(j => j.autoApply).map(j => j.id);
+            }
+            const toFill = fresh.map(j => j.id);
             if (toFill.length) { await api('/api/queue/open', { jobIds: toFill }); await refreshRows(); }
             if (list.length > MAX_OPEN) notify(`Opened the first ${MAX_OPEN}. Finish those, then open more.`);
         } catch (e) { failed(e); }
@@ -131,9 +144,10 @@ export default function Workbench({ children }: { children: React.ReactNode }) {
 
     const refill = useCallback(async (t: Tab) => {
         try {
-            await window.desktop?.openTab(t.id, { fill: true });
+            if (t.isJob) await window.desktop?.openTab(t.id, { fill: true });
+            else if (t.jobId) await window.desktop?.fillTab(t.id, t.jobId);
             setTabs(ts => ts.map(x => (x.id === t.id ? { ...x, fill: true } : x)));
-            await api('/api/queue/open', { jobIds: [t.id] });
+            await api('/api/queue/open', { jobIds: [jobIdOf(t)] });
             await refreshRows();
         } catch (e) { failed(e); }
     }, [refreshRows, failed]);
@@ -143,7 +157,73 @@ export default function Workbench({ children }: { children: React.ReactNode }) {
         setTabs(ts => ts.map(x => (x.id === t.id ? { ...x, fill: false } : x)));
     }, [failed]);
 
+    const browse = useCallback((url?: string) => {
+        const d = window.desktop;
+        const id = `web-${++tabCount.current}`;
+        if (!d) { if (url) window.open(url, '_blank', 'noreferrer'); return; }
+        setTabs(ts => [...ts, { id, label: 'New tab', company: '', applyUrl: url ?? '', fill: false, isJob: false }]);
+        setActiveTab(id);
+        if (url) void d.openTab(id, { url }).catch(failed);
+    }, [failed]);
+
+    const goTo = useCallback((t: Tab, text: string) => {
+        const d = window.desktop;
+        if (!d || !text.trim()) return;
+        // A start page has no web view yet; give it one, then let the address bar decide where to go.
+        void (t.url || t.applyUrl ? Promise.resolve() : d.openTab(t.id, { url: 'https://www.google.com/generate_204' })).then(() => d.nav(t.id, 'go', text)).catch(failed);
+        setTabs(ts => ts.map(x => (x.id === t.id && !x.applyUrl ? { ...x, applyUrl: 'about:' } : x)));
+    }, [failed]);
+
+    /** Fills in whatever form a tab is showing, without leaving the page. */
+    const fillPage = useCallback(async (t: Tab) => {
+        const d = window.desktop;
+        if (!d) return;
+        try {
+            let jobId = jobIdOf(t);
+            if (!jobId) {
+                const page = await d.readTab(t.id);
+                if (!page) return notify('There’s no page here to fill in.');
+                jobId = (await api<{ id: string }>('/api/queue/capture', { page, one: true })).id;
+            }
+            await d.fillTab(t.id, jobId);
+            setTabs(ts => ts.map(x => (x.id === t.id ? { ...x, fill: true, ...(x.isJob ? {} : { jobId }) } : x)));
+            await api('/api/queue/open', { jobIds: [jobId] });
+            await refreshRows();
+        } catch (e) { failed(e); }
+    }, [notify, refreshRows, failed]);
+
+    const addJobs = useCallback(async (t: Tab) => {
+        try {
+            const page = await window.desktop?.readTab(t.id);
+            if (!page) return;
+            const r = await api<{ found: number; added: number; known: number; skipped: number }>('/api/queue/capture', { page });
+            if (!r.found) return notify('No jobs found on this page. Run a search there first, and scroll down so the list loads.');
+            notify([`Added ${r.added} job${r.added === 1 ? '' : 's'}`, r.known && `${r.known} you already had`, r.skipped && `${r.skipped} left out (senior or outside the US)`].filter(Boolean).join(', ') + '.');
+            if (r.added) void loadJobs();
+        } catch (e) { failed(e); }
+    }, [notify, loadJobs, failed]);
+
+    const addPage = useCallback(async (t: Tab) => {
+        try {
+            const page = await window.desktop?.readTab(t.id);
+            if (!page) return;
+            const r = await api<{ id: string; title: string; known?: boolean }>('/api/queue/capture', { page, one: true });
+            await api('/api/queue/save', { jobIds: [r.id] });
+            await refreshRows();
+            notify(`Saved “${r.title}” under Applications.`);
+        } catch (e) { failed(e); }
+    }, [notify, refreshRows, failed]);
+    useEffect(() => { actions.current = { fill: t => void fillPage(t), add: t => void addPage(t) }; }, [fillPage, addPage]);
+
+    const menu = useCallback<Api['menu']>(items => {
+        const d = window.desktop;
+        if (!d) return;
+        void d.menu(items.map(i => i && { id: i.id, label: i.label, enabled: i.enabled, keys: i.keys })).then(id => { if (id) items.find(i => i?.id === id)?.run(); }).catch(failed);
+    }, [failed]);
+
     const closeTab = useCallback((id: string) => {
+        const gone = tabsNow.current.find(t => t.id === id);
+        if (gone && (gone.url || gone.isJob)) closed.current = [...closed.current.slice(-19), gone];
         void window.desktop?.closeTab(id).catch(() => {});
         setTabs(ts => {
             const i = ts.findIndex(t => t.id === id);
@@ -176,7 +256,7 @@ export default function Workbench({ children }: { children: React.ReactNode }) {
         try { await api(`/api/tracker/${appId}`, body, 'PATCH'); await refreshRows(); } catch (e) { failed(e); }
     }, [refreshRows, failed]);
 
-    const touched = useMemo(() => new Set([...tabs.map(t => t.id), ...(rows ?? []).flatMap(r => (r.jobId ? [r.jobId] : []))]), [tabs, rows]);
+    const touched = useMemo(() => new Set<string>([...tabs.map(t => jobIdOf(t) ?? t.id), ...(rows ?? []).flatMap(r => (r.jobId ? [r.jobId] : []))]), [tabs, rows]);
     const next = useMemo(() => {
         const byId = new Map((jobs ?? []).map(j => [j.id, j]));
         return order.map(id => byId.get(id)).find(j => j && !touched.has(j.id));
@@ -186,9 +266,19 @@ export default function Workbench({ children }: { children: React.ReactNode }) {
     const activate = useCallback((id: string | null) => setActiveTab(id), []);
     const go = useCallback((href: string) => { setActiveTab(null); router.push(href); }, [router]);
 
+    const reopen = useCallback(() => {
+        const t = closed.current.pop();
+        if (!t) return;
+        if (t.isJob) void openJobs([{ id: t.id, title: t.label, company: t.company, applyUrl: t.applyUrl, autoApply: false }]); else browse(t.url);
+    }, [openJobs, browse]);
+
     // Keyboard. The desktop window forwards these when a job site has the focus.
     const shortcut = useCallback((key: string, shift: boolean): boolean => {
         if (key === 'k' || key === 'p') setPalette(p => !p);
+        else if (key === 't') { if (shift) reopen(); else browse(); }
+        else if (key === 'l' || key === 'f') { if (!activeTab) return false; setFocusAsk(a => ({ what: key === 'l' ? 'address' : 'find', n: a.n + 1 })); }
+        else if (key === 'back') { if (!activeTab) router.back(); }
+        else if (key === 'forward') { if (!activeTab) router.forward(); }
         else if (key === 'w') { if (activeTab) closeTab(activeTab); }
         else if (key === 'b') setSidebar(s => !s);
         else if (key === 'tab') {
@@ -197,7 +287,7 @@ export default function Workbench({ children }: { children: React.ReactNode }) {
         } else if (/^[1-5]$/.test(key)) go(VIEWS[Number(key) - 1].href);
         else return false;
         return true;
-    }, [activeTab, tabs, closeTab, go]);
+    }, [activeTab, tabs, closeTab, go, reopen, browse, router]);
     useEffect(() => {
         const onKey = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && !e.altKey && shortcut(e.key.toLowerCase(), e.shiftKey)) e.preventDefault(); };
         window.addEventListener('keydown', onKey);
@@ -212,13 +302,15 @@ export default function Workbench({ children }: { children: React.ReactNode }) {
     const commands: Command[] = [
         ...VIEWS.map((v, i) => ({ id: v.href, label: `Go to ${v.label}`, keys: `Ctrl+${i + 1}`, run: () => go(v.href) })),
         { id: 'side', label: 'Show or hide the sidebar', keys: 'Ctrl+B', run: () => setSidebar(s => !s) },
+        { id: 'browse', label: 'New browser tab', keys: 'Ctrl+T', run: () => browse() },
+        ...SEARCHES.map(s => ({ id: `search:${s.name}`, label: `Search ${s.name}`, run: () => browse(s.url(SEARCH_WHAT, SEARCH_WHERE)) })),
         ...(next ? [{ id: 'next', label: `Open next job: ${next.title}, ${next.company}`, run: openNext }] : []),
         ...(typeof window !== 'undefined' && window.desktop ? [{ id: 'pull', label: 'Look for new jobs now', run: () => { void window.desktop!.pull(); notify('Looking for new jobs. Progress is in the bottom bar.'); } }] : []),
         ...tabs.map(t => ({ id: `tab:${t.id}`, label: `Switch to ${t.label}`, run: () => setActiveTab(t.id) })),
     ];
 
     const value: Api = {
-        jobs, jobsError, rows, status, tabs, activeTab, sidebar, search: { q, set: setQ }, openJobs, refill, openPosting, activate, closeTab, save, hide, markApplied, act, refreshRows,
+        jobs, jobsError, rows, status, tabs, activeTab, sidebar, search: { q, set: setQ }, openJobs, refill, openPosting, browse, goTo, fillPage, addJobs, addPage, menu, focusAsk, activate, closeTab, save, hide, markApplied, act, refreshRows,
         setOrder, openNext, hasNext: !!next, notify, external,
     };
 
@@ -252,18 +344,28 @@ export default function Workbench({ children }: { children: React.ReactNode }) {
                     </nav>
 
                     <div className="flex min-h-0 min-w-0 flex-col">
-                        <div role="tablist" aria-label="Open tabs" className={cx('wb-tabs h-[35px] shrink-0 overflow-x-auto border-b border-wb-line bg-wb-side', tabs.length ? 'flex' : 'hidden')}>
+                        <div role="tablist" aria-label="Open tabs" className="wb-tabs flex h-[35px] shrink-0 overflow-x-auto border-b border-wb-line bg-wb-side">
                             <TabButton active={!activeTab} label={view?.label ?? 'Jobs'} onClick={() => setActiveTab(null)} icon={view?.icon ?? 'jobs'} />
                             {tabs.map(t => {
-                                const row = rows?.find(r => r.jobId === t.id);
+                                const row = rows?.find(r => r.jobId === jobIdOf(t));
                                 const busy = t.loading || row?.status === 'OPENING' || row?.status === 'FILLING';
-                                return <TabButton key={t.id} active={activeTab === t.id} label={t.label} hint={t.company} onClick={() => setActiveTab(t.id)} onClose={() => closeTab(t.id)}
+                                return <TabButton key={t.id} active={activeTab === t.id} label={t.isJob ? t.label : t.title || t.label} hint={t.company}
+                                    onMenu={() => menu([
+                                        { id: 'reload', label: 'Reload', enabled: !!t.url, run: () => void window.desktop?.nav(t.id, 'reload') },
+                                        { id: 'copy', label: 'Copy address', enabled: !!t.url, run: () => void window.desktop?.copy(t.url!) },
+                                        { id: 'out', label: 'Open in your browser', enabled: !!t.url, run: () => external(t.url!) },
+                                        null,
+                                        { id: 'close', label: 'Close', keys: 'Ctrl+W', run: () => closeTab(t.id) },
+                                        { id: 'others', label: 'Close others', enabled: tabs.length > 1, run: () => tabs.filter(x => x.id !== t.id).forEach(x => closeTab(x.id)) },
+                                        { id: 'again', label: 'Reopen closed tab', keys: 'Ctrl+Shift+T', enabled: closed.current.length > 0, run: reopen },
+                                    ])} onClick={() => setActiveTab(t.id)} onClose={() => closeTab(t.id)}
                                     dot={row?.status === 'SUBMITTED' ? 'bg-emerald-400' : busy ? 'animate-pulse bg-sky-400' : row?.status === 'NEEDS_YOU' && t.fill ? 'bg-amber-400' : undefined} />;
                             })}
+                            <button onClick={() => browse()} title="New browser tab (Ctrl+T)" aria-label="New browser tab" className="flex w-[34px] shrink-0 items-center justify-center text-wb-dim hover:bg-wb-hover hover:text-white"><Icon name="plus" size={15} /></button>
                         </div>
                         <div className="relative min-h-0 flex-1">
                             <div className={cx('h-full', current && 'hidden')}>{children}</div>
-                            {current && <FormTab key={current.id} tab={current} covered={palette} row={rows?.find(r => r.jobId === current.id)} />}
+                            {current && <FormTab key={current.id} tab={current} covered={palette} row={rows?.find(r => r.jobId && r.jobId === jobIdOf(current))} />}
                         </div>
                     </div>
                 </div>
@@ -275,10 +377,10 @@ export default function Workbench({ children }: { children: React.ReactNode }) {
     );
 }
 
-function TabButton({ active, label, hint, icon, dot, onClick, onClose }: { active: boolean; label: string; hint?: string; icon?: IconName; dot?: string; onClick: () => void; onClose?: () => void }) {
+function TabButton({ active, label, hint, icon, dot, onClick, onClose, onMenu }: { onMenu?: () => void; active: boolean; label: string; hint?: string; icon?: IconName; dot?: string; onClick: () => void; onClose?: () => void }) {
     return (
         <div className={cx('group flex max-w-[240px] shrink-0 items-center border-r border-t-2 border-r-wb-line', active ? 'border-t-wb-accent bg-wb-editor text-white' : 'border-t-transparent text-wb-dim hover:bg-wb-editor/60')}
-            onAuxClick={e => { if (e.button === 1) onClose?.(); }}>
+            onAuxClick={e => { if (e.button === 1) onClose?.(); }} onContextMenu={e => { e.preventDefault(); onMenu?.(); }}>
             <button role="tab" aria-selected={active} onClick={onClick} title={hint ? `${label}, ${hint}` : label} className="flex h-full min-w-0 items-center gap-2 pl-3 pr-2">
                 {icon && <Icon name={icon} size={14} />}
                 {dot && <span className={cx('h-2 w-2 shrink-0 rounded-full', dot)} />}
@@ -290,7 +392,7 @@ function TabButton({ active, label, hint, icon, dot, onClick, onClose }: { activ
 }
 
 function StatusBar({ status, waiting, onWaiting, onProfile, message, onDone }: {
-    status: Status | null; waiting: number; onWaiting: () => void; onProfile: () => void; message: { text: string; undo?: () => void } | null; onDone: () => void;
+    status: Status | null; waiting: number; onWaiting: () => void; onProfile: () => void; message: { text: string; undo?: () => void; action?: string } | null; onDone: () => void;
 }) {
     const p = status?.pull;
     return (
@@ -302,7 +404,7 @@ function StatusBar({ status, waiting, onWaiting, onProfile, message, onDone }: {
             </span>
             {!!status?.missing.length && <button onClick={onProfile} className="truncate text-amber-300 hover:underline">Profile is missing {status.missing.join(', ')}</button>}
             <div role="status" aria-live="polite" className="ml-auto flex min-w-0 items-center gap-2 text-white">
-                {message && <><span className="truncate">{message.text}</span>{message.undo && <button onClick={() => { message.undo!(); onDone(); }} className="text-wb-link hover:underline">Undo</button>}</>}
+                {message && <><span className="truncate">{message.text}</span>{message.undo && <button onClick={() => { message.undo!(); onDone(); }} className="text-wb-link hover:underline">{message.action ?? 'Undo'}</button>}</>}
             </div>
             {waiting > 0 && <button onClick={onWaiting} className="hover:text-white">{waiting} ready to submit</button>}
             {status && <span>{status.appliedToday} applied today, {status.appliedTotal} total</span>}

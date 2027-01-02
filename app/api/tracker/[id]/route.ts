@@ -4,7 +4,6 @@ import { db } from '@/lib/db/db';
 import { normalizeQuestion } from '@/lib/ext/question';
 import { startApplier } from '@/lib/apply/launcher';
 import { openJobs } from '@/lib/queue/today';
-import { canAutoApply } from '@/lib/ats/apply-ats';
 
 type Action =
     | { action: 'mark_applied' }
@@ -16,7 +15,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     const session = await getSession();
     if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     const { id } = await params;
-    const app = await db.application.findUnique({ where: { id }, include: { job: { select: { applyAts: true } } } });
+    const app = await db.application.findUnique({ where: { id } });
     if (!app || app.userId !== session.userId) return NextResponse.json({ error: 'Not found' }, { status: 404 });
 
     const body = (await request.json().catch(() => ({}))) as Action;
@@ -52,9 +51,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
             break;
         }
         case 'open':
-            if (!app.jobId || !canAutoApply(app.job?.applyAts)) {
-                return NextResponse.json({ error: 'AutoApply can’t fill in this site. Open the posting instead.' }, { status: 400 });
-            }
+            if (!app.jobId) return NextResponse.json({ error: 'This job is no longer listed.' }, { status: 400 });
             await openJobs(session.userId, [app.jobId]);
             startApplier();
             break;

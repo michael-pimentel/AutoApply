@@ -1,5 +1,5 @@
-// Which system an apply link opens. Decides whether the applier can submit it
-// (Greenhouse, Lever, Ashby: no account needed) or it goes on your manual list.
+// Which system an apply link opens. Greenhouse, Lever and Ashby are one page with no
+// account; the rest take a few steps, and usually a sign-in.
 
 export type ApplyAts =
     | 'GREENHOUSE' | 'LEVER' | 'ASHBY'
@@ -27,7 +27,7 @@ export function detectApplyAts(url: string): ApplyAts {
     return 'OTHER';
 }
 
-/** Systems the applier fills and submits by itself. */
+/** Systems with a one-page form and no account. Every other site is filled in step by step (lib/apply/generic.ts). */
 export const AUTO_APPLY_ATS: ReadonlySet<string> = new Set(['GREENHOUSE', 'LEVER', 'ASHBY']);
 
 export function canAutoApply(applyAts: string | null | undefined): boolean {

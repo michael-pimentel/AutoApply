@@ -7,7 +7,7 @@
 // classifier checks explicit country signals first, then only trusts a colliding
 // state code when the city in front of it isn't a known foreign city.
 
-const US_STATES: Record<string, string> = {
+export const US_STATES: Record<string, string> = {
     AL: 'alabama', AK: 'alaska', AZ: 'arizona', AR: 'arkansas', CA: 'california',
     CO: 'colorado', CT: 'connecticut', DE: 'delaware', FL: 'florida', GA: 'georgia',
     HI: 'hawaii', ID: 'idaho', IL: 'illinois', IN: 'indiana', IA: 'iowa', KS: 'kansas',

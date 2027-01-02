@@ -8,7 +8,7 @@ export default defineConfig({
     alias: { '@': path.resolve(__dirname) },
   },
   test: {
-    include: ['lib/**/*.test.ts', 'components/**/*.test.tsx', 'app/**/*.test.ts', 'middleware.test.ts'],
+    include: ['lib/**/*.test.ts', 'electron/**/*.test.ts', 'components/**/*.test.{ts,tsx}', 'app/**/*.test.ts', 'middleware.test.ts'],
     setupFiles: ['./vitest.setup.ts'],
   },
 });

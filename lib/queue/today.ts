@@ -6,6 +6,7 @@ import { db } from '../db/db';
 import { canAutoApply } from '../ats/apply-ats';
 import { fieldOf, levelOf, ruledOutBy, termIsOver, termsOf, type Field, type Level } from '../filter/eligibility';
 import { isUsLocation, statesIn } from '../filter/location';
+import { regionOf, type Region } from '../filter/region';
 import { isTechTitle, needsActiveClearance } from '../filter/relevance';
 import { postingKey } from './posting-key';
 
@@ -17,6 +18,7 @@ export interface QueueJob {
     remote: boolean;
     applyUrl: string;
     applyAts: string | null;
+    /** A one-page form with no account (Greenhouse, Lever, Ashby). Other sites fill in step by step. */
     autoApply: boolean;
     isLocal: boolean;
     states: string[];
@@ -30,6 +32,12 @@ export interface QueueJob {
     /** Why you can't apply ("Current students only"), or null. */
     ruledOut: string | null;
     postedAt: string;
+    /** How well it fits, 0 to 100, and why. */
+    fit: number;
+    why: string[];
+    region: Region;
+    /** Where the listing came from ('ats' = the company's own board). */
+    source: string;
     rank: number;
 }
 
@@ -55,28 +63,39 @@ export function dedupeKey(company: string, title: string): string {
     return `${norm(company)}|${norm(title)}`;
 }
 
-export function rankJob(j: {
-    heuristicScore: number | null; source: string; isLocal: boolean; category: string | null;
-    applyAts: string | null; postedAt: Date | null; firstSeenAt: Date; title: string; minYears?: number | null;
-}, now = Date.now()): number {
-    let rank = j.heuristicScore ?? 0;
-    // Feed listings carry no description, so their skill-overlap score is near zero even
-    // though the feed is hand-curated early-career roles. Give them a fair baseline.
-    if (j.source === 'simplify') rank = Math.max(rank, 35) + 10;
-    // Same for company-board jobs that say they're entry-level: their score comes from keyword
-    // overlap with a long description and lands well below a feed listing for the same role.
-    else if (j.category === 'newgrad' || (j.minYears != null && j.minYears <= 1)) rank = Math.max(rank, 35) + 8;
-    else if (j.category === 'internship') rank = Math.max(rank, 35) + 5;
-    if (j.isLocal) rank += 30;
-    if (j.category === 'newgrad') rank += 12;
-    if (j.category === 'internship') rank -= 4;
-    if (canAutoApply(j.applyAts)) rank += 8;
-    if (/\b(software|backend|full[\s-]?stack|machine learning|ml|ai)\b/i.test(j.title)) rank += 5;
-    if (j.minYears != null) rank += j.minYears >= 3 ? -15 : j.minYears === 2 ? -4 : 6;
+const PLACE: Record<Region, [number, string | null]> = { bay: [30, 'Bay Area'], ca: [24, 'California'], remote: [14, 'Remote'], other: [0, null] };
+const LEVEL: Record<Level, [number, string | null]> = {
+    newgrad: [25, 'New-grad role'], entry: [22, 'Entry level'], internship: [17, 'Internship'], unstated: [8, null], experienced: [0, null],
+};
+
+/** How well a job fits, 0 to 100, and the main reasons: place, level, your skills, field, how fresh it is. */
+export function fitOf(j: {
+    heuristicScore: number | null; region: Region; isLocal: boolean; level: Level; field: Field; read: boolean;
+    applyAts: string | null; postedAt: Date | null; firstSeenAt: Date; title: string; minYears?: number | null; ruledOut?: string | null;
+}, now = Date.now()): { fit: number; why: string[] } {
+    const why: string[] = [];
+    let [fit, reason] = PLACE[j.region];
+    if (j.isLocal) { fit = Math.max(fit, 27); reason = 'Near Modesto'; }
+    if (reason) why.push(reason);
+    const [levelPoints, levelName] = LEVEL[j.level];
+    fit += levelPoints;
+    if (levelName) why.push(levelName);
+    // A posting we couldn't read says nothing about skills, so it gets a middling score.
+    const skills = j.read ? Math.min(1, (j.heuristicScore ?? 0) / 55) : 0.45;
+    fit += Math.round(skills * 22);
+    if (j.read && skills >= 0.6) why.push('Matches your skills');
+    fit += { software: 9, ai: 9, data: 7, infra: 5, embedded: 5, security: 4, it: 3, other: 0 }[j.field];
+    if (j.minYears != null) {
+        fit += j.minYears === 0 ? 4 : j.minYears === 1 ? 2 : j.minYears === 2 ? -6 : -16;
+        if (j.minYears === 0) why.push('No experience asked');
+    }
     const age = (now - (j.postedAt ?? j.firstSeenAt).getTime()) / DAY;
-    if (age <= 2) rank += 12; else if (age <= 7) rank += 6; else if (age > 45) rank -= 18; else if (age > 21) rank -= 10;
-    if (needsActiveClearance(j.title)) rank -= 25;
-    return Math.round(rank);
+    fit += age <= 3 ? 8 : age <= 7 ? 6 : age <= 21 ? 3 : age <= 45 ? 0 : -6;
+    if (age <= 3) why.push('New this week');
+    if (canAutoApply(j.applyAts)) fit += 2;
+    if (needsActiveClearance(j.title)) fit -= 20;
+    if (j.ruledOut) fit -= 40;
+    return { fit: Math.max(0, Math.min(100, Math.round(fit))), why };
 }
 
 export async function buildTodayQueue(userId: string): Promise<{ jobs: QueueJob[] }> {
@@ -103,7 +122,7 @@ export async function buildTodayQueue(userId: string): Promise<{ jobs: QueueJob[
                 { OR: [
                     { postedAt: { gte: cutoff } },
                     { postedAt: null, firstSeenAt: { gte: cutoff } },
-                    { source: 'ats', postedAt: { gte: boardCutoff } },
+                    { source: { notIn: ['simplify', 'community', 'local'] }, postedAt: { gte: boardCutoff } },
                     { isLocal: true, OR: [{ postedAt: { gte: localCutoff } }, { postedAt: null }] },
                 ] },
                 { OR: [{ minYears: null }, { minYears: { lt: TOO_MANY_YEARS } }] },
@@ -143,6 +162,12 @@ export async function buildTodayQueue(userId: string): Promise<{ jobs: QueueJob[
         if (seen.has(key)) continue;
         seen.add(key);
         const heuristicScore = r.review?.heuristicScore ?? null;
+        const level = levelOf(r);
+        const field = fieldOf(r.title);
+        const region = regionOf(r.location, r.remote);
+        const ruledOut = ruledOutBy(r, graduated);
+        const read = !unread.has(r.id);
+        const { fit, why } = fitOf({ ...r, heuristicScore, region, level, field, read, ruledOut }, now);
         jobs.push({
             id: r.id,
             title: r.title,
@@ -154,14 +179,18 @@ export async function buildTodayQueue(userId: string): Promise<{ jobs: QueueJob[
             autoApply: canAutoApply(r.applyAts),
             isLocal: r.isLocal,
             states: statesIn(r.location),
-            level: levelOf(r),
-            field: fieldOf(r.title),
+            level,
+            field,
             years: r.minYears,
-            read: !unread.has(r.id),
+            read,
             terms,
-            ruledOut: ruledOutBy(r, graduated),
+            ruledOut,
             postedAt: (r.postedAt ?? r.firstSeenAt).toISOString(),
-            rank: rankJob({ ...r, heuristicScore }, now),
+            fit,
+            why,
+            region,
+            source: r.source,
+            rank: fit,
         });
     }
     return { jobs: spreadCompanies(jobs) };
@@ -175,7 +204,7 @@ export function spreadCompanies<T extends { company: string; rank: number }>(job
         .map(j => {
             const n = (count.get(j.company.toLowerCase()) ?? 0) + 1;
             count.set(j.company.toLowerCase(), n);
-            return n > 2 ? { ...j, rank: j.rank - 8 * (n - 2) } : j;
+            return n > 2 ? { ...j, rank: j.rank - 6 * (n - 2) } : j;
         })
         .sort((a, b) => b.rank - a.rank);
 }
@@ -184,24 +213,24 @@ export function spreadCompanies<T extends { company: string; rank: number }>(job
 export async function saveJobs(userId: string, jobIds: string[]): Promise<{ saved: number }> {
     const jobs = await db.job.findMany({
         where: { id: { in: jobIds }, applications: { none: { userId } } },
-        select: { id: true, applyAts: true },
+        select: { id: true },
     });
     const approvedAt = new Date();
     const { count } = await db.application.createMany({
-        data: jobs.map(j => ({ userId, jobId: j.id, status: canAutoApply(j.applyAts) ? 'QUEUED' : 'MANUAL', method: 'manual', approvedAt })),
+        data: jobs.map(j => ({ userId, jobId: j.id, status: 'QUEUED', method: 'manual', approvedAt })),
         skipDuplicates: true,
     });
     return { saved: count };
 }
 
-/** Each open form is a Chrome tab, so only a few at a time. */
+/** Each open form is a live page, so only a few at a time. */
 export const MAX_OPEN = 10;
 
 /** Ask the helper to open these jobs with the form filled in. You review and submit them. */
 export async function openJobs(userId: string, jobIds: string[]): Promise<{ opening: number }> {
-    const jobs = await db.job.findMany({ where: { id: { in: jobIds.slice(0, MAX_OPEN) } }, select: { id: true, applyAts: true } });
+    const jobs = await db.job.findMany({ where: { id: { in: jobIds.slice(0, MAX_OPEN) } }, select: { id: true } });
     let opening = 0;
-    for (const job of jobs.filter(j => canAutoApply(j.applyAts))) {
+    for (const job of jobs) {
         const now = new Date();
         const open = { status: 'OPENING', lastAttemptAt: now, errorMessage: null };
         const app = await db.application.upsert({

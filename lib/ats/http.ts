@@ -5,6 +5,9 @@ export const USER_AGENT = 'AutoApply-JobDiscovery/1.0 (+personal use; single-use
 const TIMEOUT_MS = 10_000;
 const MAX_RETRIES = 2;
 const RETRY_BASE_DELAY_MS = 500;
+const RATE_LIMIT_PAUSE_MS = 6000;
+/** Hosts that said "too many requests", and when to ask them again. */
+const restUntil = new Map<string, number>();
 
 export class AtsFetchError extends Error {
     constructor(message: string, readonly cause?: unknown) {
@@ -24,8 +27,11 @@ function sleep(ms: number): Promise<void> {
  */
 async function fetchWithRetry(url: string): Promise<Response> {
     let lastError: unknown;
+    const host = new URL(url).host;
 
     for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+        const wait = (restUntil.get(host) ?? 0) - Date.now();
+        if (wait > 0) await sleep(wait + Math.random() * 1500);
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
 
@@ -41,6 +47,13 @@ async function fetchWithRetry(url: string): Promise<Response> {
             if (res.status >= 500 && attempt < MAX_RETRIES) {
                 lastError = new AtsFetchError(`${url} -> HTTP ${res.status}`);
                 await sleep(RETRY_BASE_DELAY_MS * 2 ** attempt);
+                continue;
+            }
+
+            // "Too many requests": everyone asking this site pauses, then tries again.
+            if (res.status === 429 && attempt < MAX_RETRIES) {
+                lastError = new AtsFetchError(`${url} -> HTTP 429`);
+                restUntil.set(host, Date.now() + Math.min(Number(res.headers.get('retry-after')) * 1000 || RATE_LIMIT_PAUSE_MS, 30_000));
                 continue;
             }
 
@@ -111,7 +124,9 @@ const ENTITY_MAP: Record<string, string> = {
 
 /** Decodes the handful of HTML entities providers actually use (Greenhouse double-encodes its HTML). */
 export function decodeHtmlEntities(input: string): string {
-    return input.replace(/&lt;|&gt;|&amp;|&quot;|&#39;|&apos;|&nbsp;/g, match => ENTITY_MAP[match]);
+    return input
+        .replace(/&#(?:x([0-9a-f]{1,6})|(\d{1,7}));/gi, (m, hex, dec) => { const n = hex ? parseInt(hex, 16) : Number(dec); return n > 0 && n <= 0x10ffff && n !== 60 && n !== 62 ? String.fromCodePoint(n) : m; })
+        .replace(/&lt;|&gt;|&amp;|&quot;|&#39;|&apos;|&nbsp;/g, match => ENTITY_MAP[match]);
 }
 
 /** Strips tags and collapses whitespace. Not a sanitizer -- only used to derive plain-text search/display copy. */

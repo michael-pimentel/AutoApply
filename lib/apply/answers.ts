@@ -15,6 +15,7 @@
 import type { UserProfile } from '@prisma/client';
 import { answerQuestion, type AnswerDeps } from '../ext/answer';
 import { classifyQuestion, normalizeQuestion } from '../ext/question';
+import { US_STATES } from '../filter/location';
 import { EEO_DECLINE, EEO_FIELDS } from '../profile/fields';
 import type { FormField } from './extract';
 
@@ -46,6 +47,7 @@ export interface AnswerContext {
     appliedBeforeHere?: boolean;
 }
 
+const STATE_NAMES: Record<string, string> = Object.fromEntries(Object.entries(US_STATES).map(([code, name]) => [code, name.replace(/\b\w/g, c => c.toUpperCase())]));
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
 function yes(v: string | null | undefined): boolean | null {
@@ -67,6 +69,8 @@ export function isYesNoQuestion(label: string, options?: string[]): boolean {
  * value and whether it's a verbatim contact field (safe to submit without re-checking).
  */
 export function profileAnswer(label: string, f: FormField, p: UserProfile): { value: string; trusted: boolean } | null {
+    // Faire: "Please select your current state of residence. Select “Not in the US” if..."
+    if (/\b(current )?state of residence\b|which (us )?state do you (currently )?(live|reside)/i.test(label) && !isYesNoQuestion(label, f.options)) return p.state ? { value: p.state, trusted: false } : null;
     // Long labels are real questions ("rank these roles: ...mobile..."), not contact fields.
     if (label.length > 70) return null;
     // "Did you attend college?" / "Are you located in the Bay Area?" are yes/no questions,
@@ -81,11 +85,15 @@ export function profileAnswer(label: string, f: FormField, p: UserProfile): { va
         [/last[\s_-]?name|family name|surname|\blname\b/, p.lastName, true],
         [/^\s*(full )?name\b|\bfull name\b|legal name|_systemfield_name|^name\s*\*?$/, full, true],
         [/e-?mail/, p.email, true],
+        [/extension|\bext\b/, null, false],
+        [/phone (device )?type|type of phone/, 'Mobile', false],
+        [/country (phone )?code|phone.{0,12}country|dial(ling)? code/, p.phoneCountryCode && f.kind === 'text' ? p.phoneCountryCode : p.country, false],
         [/phone|mobile|telephone/, p.phone, true],
         [/linkedin/, p.linkedin, true],
         [/github/, p.github, true],
         [/portfolio|personal (web)?site|^website|\bwebsite\b|blog|other (url|link|website)/, p.portfolio, true],
         [/twitter|\bx\.com\b/, p.twitterUrl, true],
+        [/^(city|town)( or town)?\s*[*✱]?\s*(city|town|address.*)?$/, p.city || p.location, false],
         [/^(current )?location|city.*state|where are you (located|based)|current city|location \(city\)|candidate-location|^city\b/, p.location, false],
         [/\bzip|postal code/, p.postalCode, false],
         [/^state\b|state\/province/, p.state, false],
@@ -323,6 +331,10 @@ export function matchOption(answer: string, rawOptions: string[]): string | null
     if (!a) return null;
     const exact = options.find(o => norm(o) === a);
     if (exact) return exact;
+    // "CA" and "California", "United States" and "United States of America" are the same place.
+    const same = a === 'united states' ? ['united states of america', 'usa', 'us'] : [STATE_NAMES[a.toUpperCase()]?.toLowerCase(), Object.keys(STATE_NAMES).find(k => STATE_NAMES[k].toLowerCase() === a)?.toLowerCase()];
+    const alias = options.find(o => same.includes(norm(o.replace(/\s*\(?\+\d[\d\s-]*\)?$/, ''))));
+    if (alias) return alias;
     // Phone-country lists: "United States+1".
     const withCode = options.find(o => norm(o.replace(/\s*\+\d[\d\s-]*$/, '')) === a);
     if (withCode) return withCode;
@@ -416,7 +428,8 @@ export async function resolveField(f: FormField, ctx: AnswerContext): Promise<Re
         const allowed: readonly string[] = kind.field === 'otherDemographic' ? [EEO_DECLINE] : EEO_FIELDS[kind.field];
         const answer = allowed.includes(stored) ? stored : EEO_DECLINE;
         if (f.options?.length) {
-            const opt = matchOption(answer, f.options);
+            // "I am not a protected veteran" on a form that only offers Yes and No.
+            const opt = matchOption(answer, f.options) ?? (kind.field === 'veteranStatus' || kind.field === 'disabilityStatus' ? matchOption(/\b(not|no|don.?t)\b/i.test(answer) ? 'No' : 'Yes', answer === EEO_DECLINE ? [] : f.options) : null);
             if (opt) return { value: opt, source: 'profile' };
             return f.required ? need('No matching self-ID option') : { source: 'skip' };
         }

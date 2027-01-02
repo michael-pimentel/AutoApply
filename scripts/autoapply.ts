@@ -29,7 +29,7 @@ const LOG_FILE = path.join(STATE_DIR, 'autoapply.log');
 const PORT = Number(process.env.APP_PORT ?? 3000);
 const DAILY_HOUR = Number(process.env.DAILY_HOUR ?? 7);
 /** Raise this when the job rules change, so the next start re-reads every posting. */
-const RULES_VERSION = 2;
+const RULES_VERSION = 3;
 const APP_URL = `http://localhost:${PORT}`;
 const SERVICE = process.argv.includes('--service');
 let stopping = false;
@@ -62,6 +62,7 @@ function tell(type: 'progress' | 'ready' | 'failed', extra: { text?: string; url
 const STEPS: Array<[RegExp, (m: RegExpMatchArray) => string]> = [
     [/Fetching (SimplifyJobs|the second)/, () => 'Reading the new-grad and internship lists.'],
     [/Fetching Modesto/, () => 'Checking Modesto-area employers.'],
+    [/Searching Workday/, () => 'Searching Workday employers, Amazon, startups and more, California first.'],
     [/Polling ATS boards/, () => 'Checking company job boards and reading each posting.'],
     [/read (\d+) of (\d+) postings/, m => `Read ${m[1]} of ${m[2]} postings.`],
 ];

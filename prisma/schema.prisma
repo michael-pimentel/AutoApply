@@ -259,7 +259,7 @@ model Application {
   // FILLING     its form is being filled in right now
   // NEEDS_YOU   filled in, waiting for you to review and press Submit
   // SUBMITTED   you submitted it (seen in the tab, or you pressed "I applied")
-  // MANUAL      saved, on a site AutoApply can't fill in (Workday, company portal)
+  // MANUAL      same as QUEUED (older rows, from when AutoApply couldn't fill in most sites)
   // FAILED      errored; see errorMessage
   // (legacy rows may still say DRAFT / PENDING_APPROVAL / REJECTED)
   status      String
@@ -273,6 +273,8 @@ model Application {
   needsInput  String?   @db.Text
   // JSON list of { question, answer, source } the applier filled in
   answersLog  String?   @db.Text
+  // JSON list of { question, answer, at }: drafts from Claude (scripts/mcp.ts) for you to check
+  drafts      String?   @db.Text
   screenshotPath String?
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt

@@ -6,7 +6,9 @@
  * Job sites run in their own sandboxed session ("persist:apply") with no access to the app.
  * The form filler (scripts/apply.ts) finds their tabs through a random local debugging port.
  */
-const { app, BrowserWindow, WebContentsView, Menu, dialog, ipcMain, session, shell } = require('electron');
+const { app, BrowserWindow, WebContentsView, Menu, clipboard, dialog, ipcMain, session, shell } = require('electron');
+const { collectJobs } = require('./collect.cjs');
+const { addressFor, searchFor, zoomStep } = require('./browser.cjs');
 const { spawn } = require('node:child_process');
 const { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, createWriteStream } = require('node:fs');
 const path = require('node:path');
@@ -15,7 +17,11 @@ const ROOT = path.resolve(__dirname, '..');
 const DATA_DIR = path.join(ROOT, '.app-window', 'desktop');
 const ARTIFACTS = path.join(ROOT, '.apply-artifacts');
 const STATE_FILE = path.join(DATA_DIR, 'window.json');
-const CDP_FILE = path.join(DATA_DIR, 'DevToolsActivePort');
+/** Chromium writes its port here, and would again if you open AutoApply a second time. Ours is a copy that stays put. */
+const CHROMIUM_PORT = path.join(DATA_DIR, 'DevToolsActivePort');
+const CDP_FILE = path.join(DATA_DIR, 'filler-port');
+/** One small file per "Fill this page": which tab the form filler should use (scripts/apply.ts). */
+const FILL_DIR = path.join(DATA_DIR, 'fill');
 const OFFSCREEN = -20000;
 const TITLE_BAR = { color: '#181818', symbolColor: '#cccccc', height: 35 };
 
@@ -26,6 +32,10 @@ app.setPath('userData', DATA_DIR);
 app.setAppUserModelId('AutoApply.Desktop');
 // Port 0 = a random one, on this computer only.
 app.commandLine.appendSwitch('remote-debugging-port', '0');
+// No video calls here (WebRTC). It would listen on the local network, which makes Windows Firewall
+// ask about AutoApply, and it lets sites see this computer's local address.
+app.commandLine.appendSwitch('disable-features', 'WebRtcHideLocalIpsWithMdns');
+app.on('web-contents-created', (_e, wc) => wc.setWebRTCIPHandlingPolicy('disable_non_proxied_udp'));
 // Job sites don't need to know which app this is.
 app.userAgentFallback = app.userAgentFallback.replace(/\sautoapply\/\S+/i, '');
 
@@ -38,6 +48,8 @@ let failure = '';
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
     rmSync(CDP_FILE, { force: true });
+    rmSync(CHROMIUM_PORT, { force: true });
+    rmSync(FILL_DIR, { recursive: true, force: true });
     app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); } });
     app.whenReady().then(start);
     app.on('window-all-closed', () => { if (!quitting) void quit(); });
@@ -62,9 +74,30 @@ function start() {
     win.webContents.on('did-finish-load', () => { for (const id of [...tabs.keys()]) closeTab(id); });
 
     const jobs = session.fromPartition('persist:apply');
-    jobs.setPermissionRequestHandler((_wc, _permission, done) => done(false));
-    jobs.setPermissionCheckHandler(() => false);
-    startService();
+    // Sites may copy to the clipboard and go full screen when you click, and nothing else: no camera, location or notifications.
+    const harmless = new Set(['clipboard-sanitized-write', 'fullscreen']);
+    jobs.setPermissionRequestHandler((_wc, permission, done) => done(harmless.has(permission)));
+    jobs.setPermissionCheckHandler((_wc, permission) => harmless.has(permission));
+    jobs.on('will-download', (_e, item) => {
+        // You choose where each file goes; canceling the box cancels the download.
+        item.setSaveDialogOptions({ defaultPath: path.join(app.getPath('downloads'), item.getFilename()) });
+        item.once('done', (_ev, state) => { if (state === 'completed') send('notice', { text: `Saved ${path.basename(item.getSavePath())}`, file: item.getSavePath() }); else if (state === 'interrupted') send('notice', { text: `${item.getFilename()} didn’t download.` }); });
+    });
+    // The side buttons on a mouse, wherever the pointer is.
+    win.on('app-command', (e, command) => {
+        const dir = command === 'browser-backward' ? 'back' : command === 'browser-forward' ? 'forward' : null;
+        if (!dir) return;
+        e.preventDefault();
+        if (active) navigate(active, dir); else send('shortcut', { key: dir, shift: false });
+    });
+    void portReady().then(startService);
+}
+
+async function portReady() {
+    for (let i = 0; i < 50; i++) {
+        try { const port = readFileSync(CHROMIUM_PORT, 'utf8'); if (/^\d+/.test(port)) return writeFileSync(CDP_FILE, port); } catch { /* not yet */ }
+        await new Promise(r => setTimeout(r, 100));
+    }
 }
 
 // ---------------------------------------------------------------------------- service
@@ -142,6 +175,7 @@ const markerFor = id => `about:blank#aa-job=${encodeURIComponent(id)}`;
 function openTab(id, { url, fill }) {
     let tab = tabs.get(id);
     if (!tab) {
+        if (tabs.size >= 40) return send('notice', { text: 'That’s a lot of tabs. Close a few first.' });
         const view = new WebContentsView({ webPreferences: { partition: 'persist:apply', sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, spellcheck: true } });
         tab = { view, fill: !!fill };
         tabs.set(id, tab);
@@ -171,17 +205,86 @@ function watchTab(id, wc) {
         if (disposition === 'new-window' || !isWeb(url)) {
             return { action: 'allow', overrideBrowserWindowOptions: { parent: win, autoHideMenuBar: true, icon: path.join(ROOT, 'public', 'autoapply.ico'), webPreferences: { partition: 'persist:apply', sandbox: true, contextIsolation: true, nodeIntegration: false } } };
         }
-        const linkId = `link-${++linkCount}`;
-        void openTab(linkId, { url, fill: false });
-        send('tab-opened', { id: linkId, url });
+        openLink(url, { background: disposition === 'background-tab', from: id });
         return { action: 'deny' };
     });
     wc.on('before-input-event', (e, input) => {
-        if (input.type !== 'keyDown' || !input.control || input.alt) return;
+        if (input.type !== 'keyDown') return;
         const key = input.key.toLowerCase();
-        if (['k', 'w', 'tab', 'b'].includes(key) && !(key === 'b' && input.shift)) { e.preventDefault(); win.webContents.focus(); send('shortcut', { key, shift: input.shift }); }
+        const done = fn => { e.preventDefault(); fn(); };
+        if (input.alt && !input.control) { if (key === 'arrowleft') done(() => navigate(id, 'back')); else if (key === 'arrowright') done(() => navigate(id, 'forward')); return; }
+        if (key === 'f5' || (input.control && key === 'r')) return done(() => navigate(id, 'reload'));
+        if (!input.control || input.alt) return;
+        if (key === '=' || key === '+') return done(() => navigate(id, 'zoom-in'));
+        if (key === '-') return done(() => navigate(id, 'zoom-out'));
+        if (key === '0') return done(() => navigate(id, 'zoom-reset'));
+        if ((key === 't' && input.shift) || (['k', 'w', 'tab', 'b', 't', 'l', 'f'].includes(key) && !input.shift) || (key === 'tab')) { e.preventDefault(); win.webContents.focus(); send('shortcut', { key, shift: input.shift }); }
     });
-    editMenu(wc);
+    wc.on('found-in-page', (_e, r) => send('found', { id, at: r.activeMatchOrdinal, of: r.matches }));
+    wc.on('context-menu', (_e, p) => pageMenu(id, wc, p));
+}
+
+/** Opens a link in a new tab here, next to the one it came from. */
+function openLink(url, { background = false, from } = {}) {
+    if (!isWeb(url)) return;
+    const id = `link-${++linkCount}`;
+    void openTab(id, { url, fill: false });
+    send('tab-opened', { id, url, background, from });
+}
+
+function navigate(id, action, value) {
+    const wc = tabs.get(id)?.view.webContents;
+    if (!wc) return;
+    if (action === 'back') wc.navigationHistory.goBack();
+    else if (action === 'forward') wc.navigationHistory.goForward();
+    else if (action === 'reload') wc.reload();
+    else if (action === 'stop') wc.stop();
+    else if (action === 'go') { const url = addressFor(value); if (url) { wc.loadURL(url).catch(() => {}); wc.focus(); } }
+    else if (action === 'find') { if (value) wc.findInPage(String(value)); else wc.stopFindInPage('clearSelection'); }
+    else if (action === 'find-next' && value) wc.findInPage(String(value), { findNext: false });
+    else if (action === 'zoom-in' || action === 'zoom-out' || action === 'zoom-reset') {
+        wc.setZoomFactor(zoomStep(wc.getZoomFactor(), action === 'zoom-in' ? 1 : action === 'zoom-out' ? -1 : 0));
+        send('notice', { text: `Zoom ${Math.round(wc.getZoomFactor() * 100)}%` });
+    }
+}
+
+/** The right-click menu on web pages. */
+function pageMenu(id, wc, p) {
+    const link = isWeb(p.linkURL) ? p.linkURL : '';
+    const text = p.selectionText.trim();
+    const groups = [];
+    if (link) groups.push([
+        { label: 'Open link in new tab', click: () => openLink(link, { background: true, from: id }) },
+        { label: 'Open link in your browser', click: () => void shell.openExternal(link) },
+        { label: 'Copy link', click: () => clipboard.writeText(link) },
+    ]);
+    if (p.mediaType === 'image' && isWeb(p.srcURL)) groups.push([
+        { label: 'Open image in new tab', click: () => openLink(p.srcURL, { background: true, from: id }) },
+        { label: 'Copy image', click: () => wc.copyImageAt(p.x, p.y) },
+        { label: 'Save image as…', click: () => wc.downloadURL(p.srcURL) },
+    ]);
+    if (p.isEditable) groups.push(...editItems(wc, p));
+    else if (text) groups.push([
+        { role: 'copy' },
+        { label: `Search the web for “${text.length > 30 ? `${text.slice(0, 30)}…` : text}”`, click: () => openLink(searchFor(text), { from: id }) },
+    ]);
+    if (!link && !text && p.mediaType === 'none') groups.push([
+        { label: 'Back', accelerator: 'Alt+Left', enabled: wc.navigationHistory.canGoBack(), click: () => navigate(id, 'back') },
+        { label: 'Forward', accelerator: 'Alt+Right', enabled: wc.navigationHistory.canGoForward(), click: () => navigate(id, 'forward') },
+        { label: 'Reload', accelerator: 'Ctrl+R', click: () => navigate(id, 'reload') },
+    ]);
+    groups.push([
+        { label: 'Fill in this page', click: () => send('page-action', { id, action: 'fill' }) },
+        { label: 'Add this job to my list', click: () => send('page-action', { id, action: 'add' }) },
+        { label: 'Copy page address', click: () => clipboard.writeText(wc.getURL()) },
+        { label: 'Open page in your browser', click: () => { if (isWeb(wc.getURL())) void shell.openExternal(wc.getURL()); } },
+    ]);
+    popup(groups);
+}
+
+function popup(groups) {
+    const items = groups.filter(g => g.length).flatMap((g, i) => (i ? [{ type: 'separator' }, ...g] : g));
+    if (items.length) Menu.buildFromTemplate(items).popup({ window: win });
 }
 
 /** Inactive tabs sit outside the window rather than hidden: hidden pages pause, and forms still need to fill in there. */
@@ -213,25 +316,51 @@ handle('tabs:open', (id, opts) => {
     void openTab(id, { url: String(opts.url ?? ''), fill: !!opts.fill });
 });
 handle('tabs:show', (id, rect) => {
+    const was = active;
     active = typeof id === 'string' && tabs.has(id) ? id : null;
     if (rect) area = { x: Math.round(rect.x), y: Math.round(rect.y), width: Math.max(1, Math.round(rect.width)), height: Math.max(1, Math.round(rect.height)) };
     layout();
+    if (active && active !== was) tabs.get(active).view.webContents.focus();
 });
 handle('tabs:close', id => closeTab(id));
-handle('tabs:nav', (id, action) => {
-    const wc = tabs.get(id)?.view.webContents;
-    if (!wc) return;
-    if (action === 'back') wc.navigationHistory.goBack();
-    else if (action === 'forward') wc.navigationHistory.goForward();
-    else if (action === 'reload') wc.reload();
+handle('tabs:nav', (id, action, value) => {
+    navigate(id, action, value);
 });
+/** Lets the form filler work on a tab as it stands. */
+handle('tabs:fill', async (id, jobId) => {
+    const wc = tabs.get(id)?.view.webContents;
+    if (!wc || typeof jobId !== 'string' || !/^[\w-]{1,64}$/.test(jobId)) return false;
+    const mine = !wc.debugger.isAttached();
+    if (mine) wc.debugger.attach();
+    try {
+        const { targetInfo } = await wc.debugger.sendCommand('Target.getTargetInfo');
+        mkdirSync(FILL_DIR, { recursive: true });
+        writeFileSync(path.join(FILL_DIR, jobId), targetInfo.targetId);
+    } finally { if (mine) wc.debugger.detach(); }
+    return true;
+});
+/** What the page in a tab says, for adding jobs from it. Only when you ask, and only the page you have open. */
+handle('tabs:read', async id => {
+    const wc = tabs.get(id)?.view.webContents;
+    if (!wc || !isWeb(wc.getURL())) return null;
+    return wc.executeJavaScript(`(${collectJobs})()`);
+});
+/** A right-click menu for the app's own lists. Resolves to the picked item's id. */
+handle('menu', items => new Promise(done => {
+    let picked = null;
+    const safe = (Array.isArray(items) ? items : []).slice(0, 30).map(i => (i?.label ? { label: String(i.label).slice(0, 90), enabled: i.enabled !== false, accelerator: i.keys, registerAccelerator: false, click: () => { picked = String(i.id); } } : { type: 'separator' }));
+    Menu.buildFromTemplate(safe).popup({ window: win, callback: () => setTimeout(() => done(picked), 0) });
+}));
+handle('copy', text => clipboard.writeText(String(text).slice(0, 20_000)));
+handle('show-file', file => shell.showItemInFolder(path.normalize(String(file))));
 /** Scroll the form to one question and put the cursor in it. */
 handle('tabs:jump', async (id, field) => {
     const wc = tabs.get(id)?.view.webContents;
     if (!wc || !/^[\w-]+$/.test(String(field))) return false;
     for (const frame of wc.mainFrame.framesInSubtree) {
         const found = await frame.executeJavaScript(`(() => {
-            const el = document.querySelector('[data-aa="${field}"]');
+            const look = root => { const hit = root.querySelector('[data-aa="${field}"]'); if (hit) return hit; for (const e of root.querySelectorAll('*')) { const inner = e.shadowRoot && look(e.shadowRoot); if (inner) return inner; } return null; };
+            const el = look(document);
             if (!el) return false;
             const box = el.closest('[class*="select__control"], fieldset') || el;
             box.scrollIntoView({ block: 'center', behavior: 'smooth' });
@@ -262,13 +391,19 @@ function guard(wc) {
     });
 }
 
+/** Spelling suggestions and cut, copy, paste. */
+function editItems(wc, p) {
+    return [
+        p.dictionarySuggestions.slice(0, 4).map(s => ({ label: s, click: () => wc.replaceMisspelling(s) })),
+        [{ role: 'undo', enabled: p.editFlags.canUndo }, { role: 'cut', enabled: p.editFlags.canCut }, { role: 'copy', enabled: p.editFlags.canCopy }, { role: 'paste', enabled: p.editFlags.canPaste }, { role: 'selectAll' }],
+    ];
+}
+
+/** Right-click in the app itself. */
 function editMenu(wc) {
     wc.on('context-menu', (_e, p) => {
-        const items = [];
-        for (const s of p.dictionarySuggestions.slice(0, 4)) items.push({ label: s, click: () => wc.replaceMisspelling(s) });
-        if (items.length) items.push({ type: 'separator' });
-        if (p.isEditable) items.push({ role: 'cut', enabled: p.editFlags.canCut }, { role: 'copy', enabled: p.editFlags.canCopy }, { role: 'paste', enabled: p.editFlags.canPaste }, { type: 'separator' }, { role: 'selectAll' });
-        else if (p.selectionText.trim()) items.push({ role: 'copy' });
-        if (items.length) Menu.buildFromTemplate(items).popup();
+        const text = p.selectionText.trim();
+        if (p.isEditable) popup(editItems(wc, p));
+        else if (text) popup([[{ role: 'copy' }, { label: `Search the web for “${text.length > 30 ? `${text.slice(0, 30)}…` : text}”`, click: () => openLink(searchFor(text)) }]]);
     });
 }

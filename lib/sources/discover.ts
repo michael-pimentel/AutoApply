@@ -50,3 +50,15 @@ export async function addBoards(boards: BoardRef[], db = defaultDb): Promise<{ f
     }
     return { found: boards.length, added: fresh.length };
 }
+
+/**
+ * Boards switched off after repeated errors but that did work once (often "too many requests",
+ * which says nothing about the board). One more real failure switches a dead one off again.
+ */
+export async function retryBoards(db = defaultDb): Promise<number> {
+    const { count } = await db.company.updateMany({
+        where: { active: false, ats: { in: ['GREENHOUSE', 'LEVER', 'ASHBY'] }, lastOkAt: { not: null }, lastPolledAt: { lt: new Date(Date.now() - 12 * 3_600_000) } },
+        data: { active: true, failCount: 2 },
+    });
+    return count;
+}
