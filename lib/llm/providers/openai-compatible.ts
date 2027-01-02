@@ -28,7 +28,9 @@ export function createOpenAICompatibleProvider(opts: {
                 model: opts.model,
                 messages,
                 temperature: 0.2,
-                max_tokens: 2000,
+                // Reasoning models (NVIDIA nemotron) spend part of this thinking before they
+                // answer; 2000 ran out mid-thought and returned no answer at all.
+                max_tokens: 8000,
             });
             const content = response.choices[0]?.message?.content ?? '';
             const usage = response.usage

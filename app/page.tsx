@@ -1,6 +1,11 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
+
+export const dynamic = "force-dynamic";
 
 export default function HomePage() {
+    // Local single-user mode: skip the marketing page.
+    if (process.env.LOCAL_AUTO_LOGIN === "true") redirect("/today");
     return (
         <div className="min-h-screen bg-black text-white">
 

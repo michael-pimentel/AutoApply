@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { Prisma } from '@prisma/client';
-import { EEO_DECLINE, EEO_FIELDS, TEXT_FIELDS, profileFromForm } from './fields';
+import { EEO_DECLINE, EEO_FIELDS, TEXT_FIELDS, profileFromChanges, profileFromForm } from './fields';
 
 function form(values: Record<string, string>) {
     return { get: (name: string) => (name in values ? values[name] : null) };
@@ -40,5 +40,15 @@ describe('profileFromForm', () => {
         const columns = Object.keys(Prisma.UserProfileScalarFieldEnum).filter(c => !notEditable.includes(c));
         const handled = [...TEXT_FIELDS, ...Object.keys(EEO_FIELDS), 'earliestStartDate'];
         expect(handled.sort()).toEqual(columns.sort());
+    });
+});
+
+describe('profileFromChanges', () => {
+    it('returns only what was sent, so untouched answers are never blanked', () => {
+        expect(profileFromChanges({ over18: 'Yes', city: '' })).toEqual({ over18: 'Yes', city: null });
+        expect(profileFromChanges({})).toEqual({});
+    });
+    it('ignores columns the form does not own', () => {
+        expect(profileFromChanges({ userId: 'someone-else', id: 'x', gpa: 4 })).toEqual({});
     });
 });

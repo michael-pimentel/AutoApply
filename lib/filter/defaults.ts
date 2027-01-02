@@ -17,9 +17,11 @@ export const DEFAULT_SENIORITY_EXCLUDE_PATTERNS: string[] = [
     'director',
     '\\bvp\\b',
     'head of',
-    'ii\\b',
+    // Level II+ -- but "I/II" (government "hire at either level") stays in.
+    '(?<!\\bi/)\\bii\\b',
     'iii\\b',
     'iv\\b',
+    '\\s(v|vi)\\s*($|[,(])',
     'architect',
     '10\\+ years',
     '8\\+ years',
@@ -27,11 +29,23 @@ export const DEFAULT_SENIORITY_EXCLUDE_PATTERNS: string[] = [
     '6\\+ years',
     '5\\+ years',
     'distinguished',
+    // Need a PhD -- not a fit for a B.S. new grad.
+    'post-?doc',
+    'postdoctoral',
+    '\\bph\\.?d\\b',
+    'doctoral',
 ];
 
 export const DEFAULT_FILTER_PREFS: FilterPrefsInput = {
     titleIncludePatterns: [
         'software engineer',
+        'software developer',
+        'software development engineer',
+        '\\bdeveloper\\b',
+        'programmer',
+        'computer scientist',
+        'data scientist',
+        'research engineer',
         'swe',
         'new grad',
         'new graduate',
@@ -53,7 +67,11 @@ export const DEFAULT_FILTER_PREFS: FilterPrefsInput = {
         // substring "intern".
         '\\bintern(?!al\\b|ational)',
     ],
-    titleExcludePatterns: DEFAULT_SENIORITY_EXCLUDE_PATTERNS,
+    titleExcludePatterns: [
+        ...DEFAULT_SENIORITY_EXCLUDE_PATTERNS,
+        // Engineering disciplines that aren't software.
+        '\\b(geotechnical|civil|structural|mechanical|chemical|process|manufacturing|field service|hvac|electrical|environmental|mining|petroleum)\\s+engineer',
+    ],
     excludeSeniorityPatterns: DEFAULT_SENIORITY_EXCLUDE_PATTERNS,
     // Location is decided by isUsLocation() (lib/filter/location.ts) when usOnly is on;
     // locationAllow is only for extra regex allow-patterns on top of that.

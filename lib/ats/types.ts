@@ -24,5 +24,5 @@ export interface AtsCompanyRef {
 
 export interface AtsAdapter {
     /** Fetch and normalize every open posting for the given board token/slug. */
-    fetchJobs(token: string): Promise<NormalizedJob[]>;
+    fetchJobs(token: string, wantTitle?: (title: string) => boolean): Promise<NormalizedJob[]>;
 }

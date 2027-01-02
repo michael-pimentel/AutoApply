@@ -47,11 +47,19 @@ export async function middleware(request: NextRequest) {
 
     // /api/ext/* is called by the browser extension with an API token, not a cookie;
     // every route there is wrapped in withApiToken (lib/auth/api-token.ts).
+    // Off unless EXTENSION_API_ENABLED=true: these routes hand out the profile and resume.
     if (matchesPrefix(pathname, '/api/ext')) {
+        if (process.env.EXTENSION_API_ENABLED !== 'true') return NextResponse.json({ error: 'Not found' }, { status: 404 });
         return NextResponse.next();
     }
 
     const token = request.cookies.get('session')?.value;
+
+    if (!token && process.env.LOCAL_AUTO_LOGIN === 'true' && !pathname.startsWith('/api/')) {
+        const url = new URL('/api/auth/local', `http://${request.headers.get('host') ?? 'localhost:3000'}`);
+        url.searchParams.set('next', pathname + request.nextUrl.search);
+        return NextResponse.redirect(url);
+    }
 
     if (!token) {
         // API routes → 401 JSON, pages → redirect to login

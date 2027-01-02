@@ -1,6 +1,7 @@
 import { createGroqProvider } from './groq';
 import { createOpenAIProvider } from './openai';
 import { createOllamaProvider } from './ollama';
+import { createNvidiaProvider } from './nvidia';
 import type { LLMProvider } from './types';
 
 export type { ChatMessage, CompletionResult, CompletionUsage, LLMProvider } from './types';
@@ -9,6 +10,7 @@ const FACTORIES: Record<string, () => LLMProvider> = {
     groq: createGroqProvider,
     openai: createOpenAIProvider,
     ollama: createOllamaProvider,
+    nvidia: createNvidiaProvider,
 };
 
 /**

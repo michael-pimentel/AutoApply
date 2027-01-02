@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 import { SignJWT } from 'jose';
 import { middleware, isPublicPath } from './middleware';
@@ -35,6 +35,14 @@ describe('middleware public paths', () => {
 });
 
 describe('middleware', () => {
+    afterEach(() => vi.unstubAllEnvs());
+
+    it('keeps the extension API off by default', async () => {
+        vi.stubEnv('EXTENSION_API_ENABLED', '');
+        expect((await run('/api/ext/profile')).status).toBe(404);
+        expect((await run('/api/ext/resume', await sessionToken())).status).toBe(404);
+    });
+
     it('lets the landing page through without a session', async () => {
         expect(passedThrough(await run('/'))).toBe(true);
     });
@@ -64,7 +72,8 @@ describe('middleware', () => {
         expect(passedThrough(await run('/api/ingest'))).toBe(true);
     });
 
-    it('leaves /api/ext/* to the route-level API token check', async () => {
+    it('leaves /api/ext/* to the route-level API token check once enabled', async () => {
+        vi.stubEnv('EXTENSION_API_ENABLED', 'true');
         expect(passedThrough(await run('/api/ext/me'))).toBe(true);
         expect(passedThrough(await run('/api/ext/answer/save'))).toBe(true);
         // ...but only that tree, on a segment boundary.

@@ -1,4 +1,4 @@
-import { groqChat } from './groq-client';
+import { getLLMProvider } from './providers';
 
 export interface ResumeImprovement {
     section: string;
@@ -83,7 +83,7 @@ export async function analyzeResumeForJob(
     company: string,
     jobDescription: string
 ): Promise<ResumeAnalysis> {
-    const raw = await groqChat([
+    const { content: raw } = await getLLMProvider().complete([
         { role: 'system', content: JOB_SYSTEM },
         { role: 'user', content: buildJobPrompt(resumeText, jobTitle, company, jobDescription) },
     ]);
@@ -127,9 +127,9 @@ Evaluate this resume for a SWE internship candidate and respond with this exact 
 }
 
 export async function analyzeResumeGeneral(resumeText: string): Promise<GeneralResumeAnalysis> {
-    const raw = await groqChat([
+    const { content: raw } = await getLLMProvider().complete([
         { role: 'system', content: GENERAL_SYSTEM },
         { role: 'user', content: buildGeneralPrompt(resumeText) },
-    ], { maxTokens: 2500 });
+    ]);
     return parseJSON<GeneralResumeAnalysis>(raw);
 }

@@ -150,3 +150,23 @@ export function isUsLocation(location: string | null | undefined, remote = false
     if (verdicts.includes('foreign')) return false;
     return remote || REMOTE_ANYWHERE_RE.test(text);
 }
+
+const STATE_BY_NAME = new Map(Object.entries(US_STATES).map(([code, name]) => [name, code]));
+const STATE_NAMES_RE = new RegExp(`\\b(?:${[...STATE_BY_NAME.keys()].sort((a, b) => b.length - a.length).join('|')})\\b`, 'gi');
+const CITY_STATES: Array<[RegExp, string]> = [
+    [/san francisco|bay area|silicon valley|los angeles|san diego|palo alto|mountain view|menlo park|sunnyvale|san jose|santa clara|redwood city|cupertino|oakland|berkeley|irvine|santa monica|sacramento/i, 'CA'],
+    [/\bnyc\b|new york city|manhattan|brooklyn/i, 'NY'], [/seattle|bellevue|redmond|kirkland/i, 'WA'], [/boston/i, 'MA'],
+    [/austin|dallas|houston|san antonio/i, 'TX'], [/chicago/i, 'IL'], [/denver|boulder/i, 'CO'], [/atlanta/i, 'GA'],
+    [/miami|orlando|tampa/i, 'FL'], [/philadelphia|pittsburgh/i, 'PA'], [/washington,? d\.?c/i, 'DC'],
+];
+
+/** US state codes a location string mentions. */
+export function statesIn(location: string | null | undefined): string[] {
+    if (!location) return [];
+    const found = new Set<string>();
+    for (const m of location.matchAll(/(?:,|^|;|-|\()\s*([A-Z]{2})\b/g)) if (m[1] in US_STATES) found.add(m[1]);
+    const text = location.replace(/washington,?\s*d\.?c\.?/gi, () => { found.add('DC'); return ''; }).replace(/new york,\s*ny/gi, '');
+    for (const m of text.matchAll(STATE_NAMES_RE)) found.add(STATE_BY_NAME.get(m[0].toLowerCase())!);
+    if (!found.size) for (const [re, code] of CITY_STATES) if (re.test(location)) found.add(code);
+    return [...found];
+}

@@ -12,11 +12,15 @@ const ADAPTERS: Record<AtsProvider, AtsAdapter> = {
     ASHBY: ashbyAdapter,
     SMARTRECRUITERS: smartrecruitersAdapter,
     RECRUITEE: recruiteeAdapter,
+    // Never polled (lib/ingest.ts skips them): FEED rows come from listing feeds, and
+    // Workday boards aren't supported yet.
+    FEED: { fetchJobs: async () => { throw new Error('FEED companies are not polled'); } },
+    WORKDAY: { fetchJobs: async () => { throw new Error('Workday polling is not implemented'); } },
 };
 
 /** Fetches and normalizes every open posting for one company, dispatched by its ATS provider. */
-export async function fetchJobs(company: AtsCompanyRef): Promise<NormalizedJob[]> {
-    return ADAPTERS[company.ats].fetchJobs(company.token);
+export async function fetchJobs(company: AtsCompanyRef, wantTitle?: (title: string) => boolean): Promise<NormalizedJob[]> {
+    return ADAPTERS[company.ats].fetchJobs(company.token, wantTitle);
 }
 
 export type { AtsAdapter, AtsCompanyRef, NormalizedJob } from './types';

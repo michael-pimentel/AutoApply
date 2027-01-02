@@ -54,36 +54,13 @@ export default function ResumeUploader() {
         <div className="w-full">
             <div
                 {...getRootProps()}
-                className={`border-2 border-dashed rounded-lg p-12 text-center cursor-pointer transition-colors
-          ${isDragActive ? 'border-primary-500 bg-primary-50 dark:bg-primary-900/10' : 'border-gray-300 dark:border-gray-700 hover:border-primary-500'}
-        `}
+                className={`flex h-[72px] cursor-pointer items-center justify-center rounded-sm border border-dashed px-4 text-center ${isDragActive ? 'border-wb-accent bg-wb-select/40 text-white' : 'border-wb-edge text-wb-dim hover:border-wb-faint hover:text-white'}`}
             >
                 <input {...getInputProps()} />
-                {uploading ? (
-                    <div>
-                        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-600 mx-auto mb-4"></div>
-                        <p className="text-gray-500">Uploading...</p>
-                    </div>
-                ) : (
-                    <div>
-                        <div className="text-4xl mb-4">📄</div>
-                        {isDragActive ? (
-                            <p className="text-primary-600 font-medium">Drop the resume here...</p>
-                        ) : (
-                            <div>
-                                <p className="text-lg font-medium text-gray-900 dark:text-gray-100">
-                                    Upload your base resume
-                                </p>
-                                <p className="text-gray-500 text-sm mt-2">
-                                    Drag & drop or click to select PDF/DOCX
-                                </p>
-                            </div>
-                        )}
-                    </div>
-                )}
+                {uploading ? 'Uploading…' : isDragActive ? 'Drop it here' : 'Drop a PDF or Word resume here, or click to choose one'}
             </div>
             {error && (
-                <p className="mt-2 text-sm text-red-600 dark:text-red-400">{error}</p>
+                <p className="mt-2 text-red-300">{error}</p>
             )}
         </div>
     );

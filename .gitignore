@@ -53,3 +53,12 @@ Thumbs.db
 # Logs & screenshots
 logs/
 *.png
+
+# Local embedded Postgres + browser profile
+.pgdata/
+.pgdata.pid
+.pgdata.log
+.chrome-profile/
+.apply-artifacts/
+profile.local.json
+.app-window/

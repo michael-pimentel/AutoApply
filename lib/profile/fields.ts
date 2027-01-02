@@ -106,3 +106,10 @@ export function profileFromForm(form: FormLike): ProfileInput {
     out.earliestStartDate = date(form, 'earliestStartDate');
     return out;
 }
+
+/** Just the submitted fields -> column values. Fields that weren't sent are left out, not blanked. */
+export function profileFromChanges(changes: Record<string, unknown>): Partial<ProfileInput> {
+    const sent = (name: string) => Object.hasOwn(changes, name) && typeof changes[name] === 'string';
+    const all = profileFromForm({ get: name => (sent(name) ? (changes[name] as string) : null) });
+    return Object.fromEntries(Object.entries(all).filter(([name]) => sent(name))) as Partial<ProfileInput>;
+}

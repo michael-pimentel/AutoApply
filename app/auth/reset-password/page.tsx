@@ -30,7 +30,7 @@ function ResetPasswordForm() {
             });
             const data = await res.json();
             if (!res.ok) throw new Error(data.error || 'Something went wrong');
-            router.push('/dashboard');
+            router.push('/today');
         } catch (err: unknown) {
             setError(err instanceof Error ? err.message : 'Something went wrong');
         } finally {

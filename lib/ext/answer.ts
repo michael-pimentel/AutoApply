@@ -12,6 +12,12 @@ export interface AnswerRequest {
     /** For select/radio/checkbox: the option labels exactly as shown on the form. */
     options?: string[];
     maxLength?: number;
+    /**
+     * The auto-applier: nobody reviews the answer before it's submitted. Personal facts
+     * the resume doesn't state must come back as needsInput, and a reply that isn't the
+     * requested JSON is treated as "ask the user", never as an answer.
+     */
+    strict?: boolean;
 }
 
 export type AnswerResult =
@@ -43,6 +49,15 @@ export function profileFacts(profile: UserProfile | null): string {
         if (value) lines.push(`${field}: ${value}`);
     }
     if (profile.earliestStartDate) lines.push(`earliestStartDate: ${profile.earliestStartDate.toISOString().slice(0, 10)}`);
+    // Spell out enrollment status so drafts don't say "I am a student" after graduation.
+    if (profile.graduationYear) {
+        const month = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december']
+            .indexOf((profile.graduationMonth ?? '').toLowerCase());
+        const grad = new Date(Number(profile.graduationYear), month >= 0 ? month : 5, 28);
+        lines.push(grad.getTime() < Date.now()
+            ? `educationStatus: graduated ${profile.graduationMonth ?? ''} ${profile.graduationYear} -- NOT currently a student. Refer to the degree in the past tense.`
+            : `educationStatus: current student, expected graduation ${profile.graduationMonth ?? ''} ${profile.graduationYear}`);
+    }
     return lines.length ? lines.join('\n') : '(profile is empty)';
 }
 
@@ -52,9 +67,17 @@ export function buildAnswerPrompt(
 ): ChatMessage[] {
     const hasOptions = !!req.options?.length;
     const rules = [
-        'You draft answers to job application questions for the applicant. The applicant reviews every answer before submitting.',
+        req.strict
+            ? 'You answer job application questions for the applicant. Your answer is submitted automatically, with NO human review, so a wrong answer goes straight to the employer.'
+            : 'You draft answers to job application questions for the applicant. The applicant reviews every answer before submitting.',
         'Use ONLY facts from the applicant profile, resume, and job description below. Never invent employers, projects, dates, numbers, skills, or experience.',
         'If answering requires a fact that is not provided (a specific date, an ID, a reference, a personal preference not stated), set "needsInput" to true and "answer" to "".',
+        'Motivation questions ("Why this company?", "Why are you interested in this role?") are NOT missing facts: answer them from the job description and the applicant resume (skills, projects, experience that match the role). Do not claim feelings or history the resume does not support.',
+        ...(req.strict ? [
+            `Yes/no or factual questions about the applicant's personal history, relationships, legal or medical matters, finances, preferences, availability, or anything else the profile and resume do not state explicitly: set "needsInput" to true. Never assume "No" for these.`,
+            'Questions about a degree, school, GPA, employer, or job the applicant does not have: the answer is "N/A" (or the option meaning not applicable). If there is no such option, set "needsInput" to true.',
+            'Questions about experience with a specific skill or tool: answer only from what the resume shows. If the resume does not mention it, set "needsInput" to true rather than guessing.',
+        ] : []),
         'Write in the first person, in a plain professional tone. No placeholders like [Company] -- use the real company name if it is given, otherwise avoid naming it.',
     ];
     if (hasOptions) {
@@ -113,6 +136,7 @@ export function parseDraft(content: string, req: AnswerRequest): Extract<AnswerR
         answer = typeof parsed.answer === 'string' ? parsed.answer.trim() : '';
         needsInput = parsed.needsInput === true;
     } catch {
+        if (req.strict) return { source: 'llm', answer: null, reason: 'needs-input' };
         answer = content.trim().replace(/^"|"$/g, '');
     }
 

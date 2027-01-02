@@ -45,7 +45,7 @@ function GeneralAnalysisPanel({ resumeId }: { resumeId: string }) {
         return (
             <button
                 onClick={run}
-                className="flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-lg bg-indigo-50 dark:bg-indigo-900/20 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/40 transition-colors"
+                className="wb-btn"
             >
                 Analyze with AI
             </button>
@@ -167,13 +167,12 @@ export default function ResumeCard({ id, filename, isBase, createdAt }: ResumeCa
             {/* Header row */}
             <div className="flex justify-between items-start gap-4">
                 <div className="flex items-center gap-3 min-w-0">
-                    <div className="p-3 bg-gray-100 dark:bg-gray-800 rounded-lg shrink-0 text-xl">📄</div>
                     <div className="min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
                             <h3 className="font-medium text-gray-900 dark:text-white truncate">{filename}</h3>
                             {isBase && (
-                                <span className="px-2 py-0.5 text-xs bg-primary-100 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300 rounded-full shrink-0">
-                                    Base Resume
+                                <span className="text-[12px] text-emerald-300">
+                                    Used for applications
                                 </span>
                             )}
                         </div>
@@ -187,14 +186,14 @@ export default function ResumeCard({ id, filename, isBase, createdAt }: ResumeCa
                     {isPdf && (
                         <button
                             onClick={() => setShowViewer(v => !v)}
-                            className="px-3 py-1.5 text-sm border border-gray-200 dark:border-gray-700 rounded-lg hover:border-primary-500 hover:text-primary-600 transition-colors"
+                            className="wb-btn"
                         >
                             {showViewer ? 'Hide' : 'Preview'}
                         </button>
                     )}
                     <a
                         href={`/api/resumes/${id}`}
-                        className="px-3 py-1.5 text-sm border border-gray-200 dark:border-gray-700 rounded-lg hover:border-primary-500 hover:text-primary-600 transition-colors"
+                        className="wb-btn"
                         download={filename}
                     >
                         Download
@@ -215,7 +214,7 @@ export default function ResumeCard({ id, filename, isBase, createdAt }: ResumeCa
             )}
 
             {/* AI analysis */}
-            <div className="border-t border-gray-100 dark:border-gray-800 pt-4">
+            <div className="pt-1">
                 <GeneralAnalysisPanel resumeId={id} />
             </div>
         </div>

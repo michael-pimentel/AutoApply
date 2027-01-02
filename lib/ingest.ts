@@ -6,8 +6,19 @@ import { getResumeText } from './scoring/get-resume-text';
 import { compileTitlePatterns, titleMatchesFilter, type CompiledTitlePatterns } from './filter/stage1';
 import { DEFAULT_FILTER_PREFS } from './filter/defaults';
 import { getOwnerUser } from './auth/owner';
+import { detectApplyAts } from './ats/apply-ats';
+import { isLocalLocation } from './filter/local';
+import { minYearsRequired } from './filter/experience';
+import { studentsOnly } from './filter/eligibility';
 
-const CONCURRENCY = 5;
+/** "internship" / "newgrad" from the title alone; null when the title doesn't say. */
+export function categorizeTitle(title: string): 'internship' | 'newgrad' | null {
+    if (/\bintern(?!al\b|ational)|\bco-?op\b|\bapprentice/i.test(title)) return 'internship';
+    if (/new\s*grad|\bgraduate\b|entry[\s-]level|early[\s-]career|\bjunior\b|\bjr\.?\s|\bassociate\b|\buniversity\b|\b(?:engineer|developer|swe)\s+(?:i|1)\b(?!\s*i)/i.test(title)) return 'newgrad';
+    return null;
+}
+
+const CONCURRENCY = 10;
 const MAX_CONSECUTIVE_FAILURES = 3;
 
 /**
@@ -67,7 +78,7 @@ export interface IngestSummary {
 export interface IngestDb {
     company: {
         findMany(args: {
-            where: { active: true };
+            where: { active: true; ats: { notIn: AtsProvider[] } };
             orderBy: { lastPolledAt: { sort: 'asc'; nulls: 'first' } };
         }): Promise<Company[]>;
         update(args: { where: { id: string }; data: Partial<Company> }): Promise<unknown>;
@@ -107,14 +118,18 @@ async function pollCompany(
 ): Promise<void> {
     let jobs;
     try {
-        jobs = await fetchJobs({ ats: company.ats, token: company.token });
+        jobs = await fetchJobs(
+            { ats: company.ats, token: company.token },
+            titleFilter ? title => titleMatchesFilter(title, titleFilter) : undefined,
+        );
     } catch (err) {
         summary.companiesFailed++;
         const message = err instanceof Error ? err.message : String(err);
         summary.errors.push({ company: company.name, ats: company.ats, token: company.token, message });
 
-        const failCount = company.failCount + 1;
-        const shouldDeactivate = failCount >= MAX_CONSECUTIVE_FAILURES;
+        // "Too many requests" is about us, not the board: it must never switch a good board off.
+        const failCount = company.failCount + (/HTTP 429/.test(message) ? 0 : 1);
+        const shouldDeactivate = failCount > company.failCount && failCount >= MAX_CONSECUTIVE_FAILURES;
         if (shouldDeactivate) summary.companiesDeactivated++;
 
         // Update lastPolledAt so a persistently-broken company still rotates to the
@@ -166,6 +181,11 @@ async function pollCompany(
             salaryMax: job.salaryMax,
             salaryCurrency: job.salaryCurrency,
             postedAt: job.postedAt,
+            applyAts: detectApplyAts(job.applyUrl) === 'OTHER' ? company.ats : detectApplyAts(job.applyUrl),
+            category: categorizeTitle(job.title),
+            isLocal: isLocalLocation(job.locationRaw),
+            minYears: minYearsRequired(job.descriptionText),
+            studentsOnly: studentsOnly(job.descriptionText),
         };
 
         const upserted = await db.job.upsert({
@@ -226,7 +246,9 @@ export async function runIngest(options: RunIngestOptions = {}): Promise<IngestS
     const titleFilter = options.titleFilter;
 
     const companies = await db.company.findMany({
-        where: { active: true },
+        // FEED companies hold listings from a feed (lib/sources/listing-feed.ts); there's
+        // no board to poll. WORKDAY boards are polled by lib/sources/local.ts instead.
+        where: { active: true, ats: { notIn: ['FEED', 'WORKDAY'] } },
         orderBy: { lastPolledAt: { sort: 'asc', nulls: 'first' } },
     });
 

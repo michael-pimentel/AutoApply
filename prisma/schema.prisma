@@ -20,6 +20,10 @@ enum AtsProvider {
   ASHBY
   SMARTRECRUITERS
   RECRUITEE
+  // Not polled: jobs arrive from a listing feed (SimplifyJobs listings.json, local
+  // employer feeds). Companies with this provider are skipped by the ATS poller.
+  FEED
+  WORKDAY
 }
 
 enum JobReviewStatus {
@@ -171,6 +175,26 @@ model Job {
   // True when the job no longer matches the user's ingest title filter. Hidden from
   // triage but never deleted -- a scan only ever flips this flag or sets closedAt.
   filteredOut    Boolean   @default(false)
+  // Where the row came from: "ats" (polled board), "simplify", or "local".
+  source         String    @default("ats")
+  // ATS detected from applyUrl ("GREENHOUSE", "LEVER", "ASHBY", "WORKDAY", ...), or null
+  // for a company career site. Decides whether the applier can submit it.
+  applyAts       String?
+  // "newgrad" | "internship" | null (unknown / general posting)
+  category       String?
+  // Within commuting distance of Modesto (see lib/filter/local.ts).
+  isLocal        Boolean   @default(false)
+  // Years of experience the description asks for (lib/filter/experience.ts); null = unstated.
+  minYears       Int?
+  // The posting says you must be enrolled in school (lib/filter/eligibility.ts).
+  studentsOnly   Boolean   @default(false)
+  // Internship term ("Summer 2027") and accepted degrees, when the listing feed says.
+  terms          String[]  @default([])
+  degrees        String[]  @default([])
+  // Listing-feed jobs arrive without a description; set once we've read the posting itself.
+  detailsCheckedAt DateTime?
+  // The posting page is gone although the feed still lists it. Keeps it from being re-opened.
+  goneAt         DateTime?
 
   review         JobReview?
   applications   Application[]
@@ -181,6 +205,7 @@ model Job {
   @@index([closedAt])
   @@index([postedAt])
   @@index([filteredOut])
+  @@index([isLocal])
 }
 
 model JobReview {
@@ -210,6 +235,16 @@ model UserFilterPrefs {
   maxAgeDays               Int      @default(14)
   excludeSeniorityPatterns String[] @default([])
   minSalary                Int?
+  // Daily queue + applier settings
+  dailyQueueSize           Int      @default(75)
+  includeInternships       Boolean  @default(true)
+  // When on, the applier ticks standard "I have read the privacy notice" style boxes.
+  // Off by default: those applications stop as NEEDS_YOU for you to tick yourself.
+  autoAcknowledgePrivacy   Boolean  @default(false)
+  // When on, the applier fills the form but waits for you to press Submit.
+  reviewBeforeSubmit       Boolean  @default(false)
+  // Off: the applier's Chrome runs hidden. On: you can watch it work.
+  showApplierBrowser       Boolean  @default(false)
 
   createdAt                DateTime @default(now())
   updatedAt                DateTime @updatedAt
@@ -219,9 +254,26 @@ model Application {
   id          String    @id @default(cuid())
   userId      String
   jobId       String?
-  status      String    // "DRAFT", "PENDING_APPROVAL", "SUBMITTED", "REJECTED", "FAILED"
+  // QUEUED      saved for later; never opened or sent by itself
+  // OPENING     you opened it; the form filler picks it up next
+  // FILLING     its form is being filled in right now
+  // NEEDS_YOU   filled in, waiting for you to review and press Submit
+  // SUBMITTED   you submitted it (seen in the tab, or you pressed "I applied")
+  // MANUAL      saved, on a site AutoApply can't fill in (Workday, company portal)
+  // FAILED      errored; see errorMessage
+  // (legacy rows may still say DRAFT / PENDING_APPROVAL / REJECTED)
+  status      String
+  method      String?   // "auto" | "manual"
+  approvedAt  DateTime?
   submittedAt DateTime?
-  errorMessage String?
+  lastAttemptAt DateTime?
+  attempts    Int       @default(0)
+  errorMessage String?  @db.Text
+  // JSON list of { question, reason } the applier couldn't answer
+  needsInput  String?   @db.Text
+  // JSON list of { question, answer, source } the applier filled in
+  answersLog  String?   @db.Text
+  screenshotPath String?
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 

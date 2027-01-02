@@ -6,14 +6,6 @@ const nextConfig = {
         },
     },
     serverExternalPackages: ['mammoth'],
-    images: {
-        remotePatterns: [
-            {
-                protocol: 'https',
-                hostname: '**',
-            },
-        ],
-    },
 };
 
 export default nextConfig;

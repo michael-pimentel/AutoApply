@@ -99,18 +99,25 @@ function normalize(item: ListItem, detail: Detail): NormalizedJob {
     };
 }
 
-async function fetchJobs(token: string): Promise<NormalizedJob[]> {
-    const items = await fetchAllListPages(token);
+async function fetchJobs(token: string, wantTitle: (title: string) => boolean = () => true): Promise<NormalizedJob[]> {
+    const all = await fetchAllListPages(token);
+    // Details take one request per posting, and big employers list thousands. Only fetch
+    // them for titles we'd keep; the rest are returned bare so ingest still knows they're open.
+    const items = all.filter(item => wantTitle(item.name));
+    const bare: Detail = { postingUrl: '' } as Detail;
 
     const details = await pLimit(5, items.map(item => async () => {
         const url = `https://api.smartrecruiters.com/v1/companies/${encodeURIComponent(token)}/postings/${encodeURIComponent(item.id)}`;
         return fetchJson(url, SmartRecruitersDetailSchema);
     }));
 
-    return items
+    const unwanted = all.filter(item => !wantTitle(item.name))
+        .map(item => normalize(item, { ...bare, postingUrl: `https://jobs.smartrecruiters.com/${encodeURIComponent(token)}/${item.id}` }));
+    const wanted = items
         .map((item, i) => ({ item, detail: details[i] }))
         .filter(({ detail }) => detail.active !== false)
         .map(({ item, detail }) => normalize(item, detail));
+    return [...wanted, ...unwanted];
 }
 
 export const smartrecruitersAdapter: AtsAdapter = { fetchJobs };

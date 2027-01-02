@@ -6,11 +6,20 @@ const config: Config = {
         "./components/**/*.{js,ts,jsx,tsx,mdx}",
         "./app/**/*.{js,ts,jsx,tsx,mdx}",
     ],
+    darkMode: "class",
     theme: {
         extend: {
             colors: {
                 background: "var(--background)",
                 foreground: "var(--foreground)",
+                // Workbench (components/workbench): flat dark panels, one blue accent.
+                wb: {
+                    editor: '#1f1f1f', side: '#181818', line: '#2b2b2b', hover: '#2a2d2e', select: '#04395e',
+                    input: '#313131', edge: '#3c3c3c', accent: '#0078d4', link: '#4daafc',
+                    text: '#cccccc', dim: '#a0a0a0', faint: '#8a8a8a',
+                },
+                surface: "#111113",
+                "surface-2": "#17171a",
                 gold: {
                     50:  '#fdf8ee',
                     100: '#f9edcc',
@@ -53,7 +62,8 @@ const config: Config = {
                 },
             },
             fontFamily: {
-                sans: ['Space Grotesk', 'system-ui', 'sans-serif'],
+                // Windows' own UI font: crisp, and nothing to download (the app works offline).
+                sans: ['"Segoe UI Variable Text"', '"Segoe UI"', 'Inter', 'system-ui', '-apple-system', 'sans-serif'],
             },
             backgroundImage: {
                 'grid-pattern': "url(\"data:image/svg+xml,%3Csvg width='40' height='40' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M 40 0 L 0 0 0 40' fill='none' stroke='%23ffffff06' stroke-width='1'/%3E%3C/svg%3E\")",

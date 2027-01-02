@@ -1,0 +1,6 @@
+-- AlterTable
+ALTER TABLE "Job" ADD COLUMN "studentsOnly" BOOLEAN NOT NULL DEFAULT false,
+ADD COLUMN "terms" TEXT[] DEFAULT ARRAY[]::TEXT[],
+ADD COLUMN "degrees" TEXT[] DEFAULT ARRAY[]::TEXT[],
+ADD COLUMN "detailsCheckedAt" TIMESTAMP(3),
+ADD COLUMN "goneAt" TIMESTAMP(3);
